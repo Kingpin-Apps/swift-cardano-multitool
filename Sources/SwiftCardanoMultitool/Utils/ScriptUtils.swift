@@ -138,11 +138,10 @@ public func getContext(config: MultitoolConfig) async throws -> any ChainContext
     func getLiteContext(config: MultitoolConfig) async throws -> any ChainContext {
         let cardanoConfig = try getCardanoConfig(config: config)
         
-        if let blockfrostProjectId = config.blockfrostProjectId {
-            return try await BlockFrostChainContext(
-                projectId: blockfrostProjectId,
-                network: cardanoConfig.network
-            )
+        if let blockfrostContext = try await getBlockfrostCompatibleContext(
+            config: config, network: cardanoConfig.network
+        ) {
+            return blockfrostContext
         } else if let koiosApiKey = config.koiosApiKey {
             return try await KoiosChainContext(
                 apiKey: koiosApiKey,
@@ -155,6 +154,34 @@ public func getContext(config: MultitoolConfig) async throws -> any ChainContext
         }
     }
     
+    /// The Blockfrost-compatible context the config asks for, or `nil` when it sets
+    /// neither a key nor a base URL.
+    ///
+    /// `blockfrost_base_url` wins over `blockfrost_provider`, so any compatible server
+    /// (a self-hosted Dolos or Yaci Store) works, with or without a key.
+    func getBlockfrostCompatibleContext(
+        config: MultitoolConfig, network: Network
+    ) async throws -> (any ChainContext)? {
+        if let baseUrl = config.blockfrostBaseUrl {
+            return try await BlockFrostChainContext(
+                projectId: config.blockfrostProjectId,
+                network: network,
+                basePath: baseUrl
+            )
+        }
+        guard let key = config.blockfrostProjectId else { return nil }
+        switch try BlockfrostCompatibleProviderName(config.blockfrostProvider) {
+        case .blockfrost:
+            return try await BlockFrostChainContext(projectId: key, network: network)
+        case .demeter:
+            return try await DemeterChainContext(apiKey: key, network: network, environmentVariable: nil)
+        case .iagonInsight:
+            return try await IagonInsightChainContext(apiKey: key, network: network, environmentVariable: nil)
+        case .nexus:
+            return try await NexusChainContext(apiKey: key, network: network, environmentVariable: nil)
+        }
+    }
+
     func getDevkitContext(config: MultitoolConfig) throws -> any ChainContext {
         let yaciConfig = config.yaci ?? .default()
         let network = yaciConfig.network

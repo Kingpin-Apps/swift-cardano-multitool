@@ -28,7 +28,7 @@ The wizard prompts for:
 1. **Network** — mainnet, preprod, preview, guildnet, sanchonet, or devkit (a local Yaci DevKit devnet)
 2. **Node socket path** — path to the `cardano-node` Unix socket (e.g. `/run/cardano-node/node.socket`)
 3. **Node config directory** — directory containing the network's `config.json`, `topology.json`, and genesis files
-4. **Blockchain provider** — Blockfrost project ID and/or Koios API key (optional, used for queries without a local node)
+4. **Blockchain provider** — Koios API key and/or a Blockfrost-compatible key (optional, used for queries without a local node). Blockfrost.io is closing; set `blockfrost_provider` to `demeter`, `iagon_insight` or `nexus` to use the same kind of key elsewhere
 5. **Blockchain explorer** — preferred explorer for transaction links in output
 6. **Config file format** — JSON, TOML, or YAML
 7. **Output path** — where to save the resulting config file

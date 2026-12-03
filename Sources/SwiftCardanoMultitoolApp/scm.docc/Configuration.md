@@ -12,7 +12,9 @@ Set up your environment and configuration file for `scm`.
 |----------|-------------|
 | `CARDANO_MULTITOOL_CONFIG` | **Required for most commands.** Path to the main config file. |
 | `CARDANO_MULTITOOL_CONFIGS` | Path to a named-configs index file (for multi-environment setups). |
-| `BLOCKFROST_PROJECT_ID` | Blockfrost API project ID (overrides `blockfrost_project_id` in the file). |
+| `BLOCKFROST_PROJECT_ID` | API key for the Blockfrost-compatible provider (overrides `blockfrost_project_id` in the file). |
+| `BLOCKFROST_PROVIDER` | `demeter`, `iagon_insight`, `nexus` or `blockfrost` (overrides `blockfrost_provider`). |
+| `BLOCKFROST_BASE_URL` | Any other Blockfrost-compatible server (overrides `blockfrost_base_url`). |
 | `UTXORPC_API_KEY` | UTxO RPC API key (overrides `api_key` in the `utxorpc` section). |
 | `CARDANO_MULTITOOL_DECRYPT_PASSWORD` | Pre-supply a decryption password to skip the interactive prompt. |
 | `CARDANO_MULTITOOL_SKIP_PROMPT` | Set to `1` / `true` / `yes` to suppress interactive confirmations. |
@@ -38,7 +40,8 @@ The following is a fully annotated JSON example. Omit any optional field to use 
 
 ```json
 {
-  "blockfrost_project_id": "mainnetXXXXXXXXXXXXXXXX",
+  "blockfrost_project_id": "dmtr_XXXXXXXXXXXXXXXX",
+  "blockfrost_provider": "demeter",
   "koios_api_key": "eyJhbGc...",
 
   "cardano": {
@@ -96,7 +99,8 @@ The following is a fully annotated JSON example. Omit any optional field to use 
 The same config expressed in TOML:
 
 ```toml
-blockfrost_project_id = "mainnetXXXXXXXXXXXXXXXX"
+blockfrost_project_id = "dmtr_XXXXXXXXXXXXXXXX"
+blockfrost_provider = "demeter"
 
 [cardano]
 network = "mainnet"
@@ -122,7 +126,9 @@ log_level = "info"
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `blockfrost_project_id` | String | — | Blockfrost API project ID |
+| `blockfrost_project_id` | String | — | API key for the Blockfrost-compatible provider |
+| `blockfrost_provider` | String | `"blockfrost"` | `demeter`, `iagon_insight` (mainnet and preprod only), `nexus` or `blockfrost`. Blockfrost.io closes on 2027-01-31 (preview 2026-12-15, preprod 2026-12-30), so pick another provider or use Koios |
+| `blockfrost_base_url` | String | — | Base URL of any other Blockfrost-compatible server, such as a self-hosted Dolos or Yaci Store. Overrides `blockfrost_provider`; the key is then optional |
 | `koios_api_key` | String | — | Koios API key |
 | `mode` | String | `"auto"` | Operation mode: `auto`, `online`, `offline`, `lite`, or `devkit` |
 | `offline_file` | String | `./offline-transfer.json` | Path to the offline transfer file used by `work-offline` |

@@ -133,8 +133,18 @@ public enum Configs {
 ///
 /// See <doc:Configuration> for a full field reference and file format examples.
 public struct MultitoolConfig: Codable, Sendable {
-    /// Blockfrost project ID for API access
+    /// API key for the Blockfrost-compatible provider named by ``blockfrostProvider``.
     public var blockfrostProjectId: String?
+
+    /// Which Blockfrost-compatible provider to call: `demeter`, `iagon_insight`,
+    /// `nexus` or `blockfrost`. Blockfrost.io itself closes on 2027-01-31.
+    /// Defaults to `blockfrost` when unset.
+    public var blockfrostProvider: String?
+
+    /// Base URL of any other Blockfrost-compatible server, such as a self-hosted
+    /// Dolos or Yaci Store. When set, it overrides ``blockfrostProvider`` and the
+    /// key is optional.
+    public var blockfrostBaseUrl: String?
     
     /// API key for Koios access
     public var koiosApiKey: String?
@@ -218,6 +228,8 @@ public struct MultitoolConfig: Codable, Sendable {
     
     private enum CodingKeys: String, CodingKey {
         case blockfrostProjectId = "blockfrost_project_id"
+        case blockfrostProvider = "blockfrost_provider"
+        case blockfrostBaseUrl = "blockfrost_base_url"
         case koiosApiKey = "koios_api_key"
         case cardano
         case mithril
@@ -247,6 +259,10 @@ public struct MultitoolConfig: Codable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.blockfrostProjectId = (try container.decodeIfPresent(String.self, forKey: .blockfrostProjectId))
             .flatMap { $0.isEmpty ? nil : $0 }
+        self.blockfrostProvider = (try container.decodeIfPresent(String.self, forKey: .blockfrostProvider))
+            .flatMap { $0.isEmpty ? nil : $0 }
+        self.blockfrostBaseUrl = (try container.decodeIfPresent(String.self, forKey: .blockfrostBaseUrl))
+            .flatMap { $0.isEmpty ? nil : $0 }
         self.koiosApiKey = (try container.decodeIfPresent(String.self, forKey: .koiosApiKey))
             .flatMap { $0.isEmpty ? nil : $0 }
         self.cardano = try container.decodeIfPresent(CardanoConfig.self, forKey: .cardano)
@@ -274,6 +290,8 @@ public struct MultitoolConfig: Codable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(blockfrostProjectId, forKey: .blockfrostProjectId)
+        try container.encodeIfPresent(blockfrostProvider, forKey: .blockfrostProvider)
+        try container.encodeIfPresent(blockfrostBaseUrl, forKey: .blockfrostBaseUrl)
         try container.encodeIfPresent(koiosApiKey, forKey: .koiosApiKey)
         try container.encodeIfPresent(cardano, forKey: .cardano)
         try container.encodeIfPresent(mithril, forKey: .mithril)
@@ -345,6 +363,14 @@ public struct MultitoolConfig: Codable, Sendable {
         
         self.blockfrostProjectId = config.string(
             forKey: CodingKeys.blockfrostProjectId.configKey
+        ).flatMap { $0.isEmpty ? nil : $0 }
+
+        self.blockfrostProvider = config.string(
+            forKey: CodingKeys.blockfrostProvider.configKey
+        ).flatMap { $0.isEmpty ? nil : $0 }
+
+        self.blockfrostBaseUrl = config.string(
+            forKey: CodingKeys.blockfrostBaseUrl.configKey
         ).flatMap { $0.isEmpty ? nil : $0 }
 
         self.koiosApiKey = config.string(

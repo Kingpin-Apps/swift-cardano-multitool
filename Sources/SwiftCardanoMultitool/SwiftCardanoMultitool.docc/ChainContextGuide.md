@@ -51,9 +51,9 @@ The provider returned by ``getContext(config:)`` depends on your ``MultitoolConf
 
 | Mode | Provider selected |
 |------|-------------------|
-| `auto` | Tries Ogmios/Kupo → Blockfrost → Koios in order |
+| `auto` | Tries Ogmios/Kupo → a Blockfrost-compatible provider → Koios in order |
 | `online` | Requires a local node socket (Ogmios or direct) |
-| `lite` | Uses Blockfrost or Koios (no local node required) |
+| `lite` | Uses a Blockfrost-compatible provider (Demeter, Iagon Insight, Nexus, Blockfrost or `blockfrost_base_url`) when a key or base URL is set, otherwise Koios (no local node required) |
 | `devkit` | A local Yaci DevKit devnet, read through its Yaci Store and admin APIs |
 | `offline` | No network provider — for air-gapped use only |
 
@@ -166,6 +166,8 @@ Environment variables override individual fields:
 | Variable | Overrides |
 |----------|-----------|
 | `BLOCKFROST_PROJECT_ID` | `config.blockfrostProjectId` |
+| `BLOCKFROST_PROVIDER` | `config.blockfrostProvider` |
+| `BLOCKFROST_BASE_URL` | `config.blockfrostBaseUrl` |
 | `UTXORPC_API_KEY` | `config.utxorpc?.apiKey` |
 | `CARDANO_MULTITOOL_CONFIG` | Path used by `MultitoolConfig.load()` |
 
