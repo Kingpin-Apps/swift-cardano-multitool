@@ -28,7 +28,7 @@ let package = Package(
         .package(url: "https://github.com/Kingpin-Apps/swift-cbor-codable.git", .upToNextMinor(from: "0.6.0")),
         .package(
             url: "https://github.com/Kingpin-Apps/swift-cardano-chain.git",
-            from: "0.18.0",
+            from: "0.19.0",
             // cardano-cli & node-socket backends are trait-gated as of 0.7.0
             traits: [.defaults, "CLIBackends"]
         ),
