@@ -1,3 +1,9 @@
+## 0.23.2 (2026-12-08)
+
+### Fix
+
+- **deps**: resolve swift-nexus-api 0.1.2 so Nexus submits report success
+
 ## 0.23.1 (2026-12-08)
 
 ### Note
