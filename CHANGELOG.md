@@ -1,3 +1,13 @@
+## 0.23.1 (2026-12-08)
+
+### Note
+
+- `blockfrost_provider = "iagon_insight"` now works on preview too: Iagon Insight serves mainnet, preprod and preview with one key. Picks up swift-cardano-chain 0.19.0 and swift-iagon-insight-api 0.3.0.
+
+### Fix
+
+- **deps**: require swift-cardano-chain 0.19.0 for Iagon Insight on preview
+
 ## 0.23.0 (2026-12-08)
 
 ### Note
