@@ -1,5 +1,5 @@
 {
-  "originHash" : "5c8135184213ef8e55e2bd0109e6eb93b0740f202302821b69f9b34d6eb1da8a",
+  "originHash" : "62706f06f21a456b8a8bfacfee5b6b8f833c2812de8270dda1c8d958d97efd5e",
   "pins" : [
     {
       "identity" : "base32",
@@ -537,8 +537,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Kingpin-Apps/swift-nexus-api.git",
       "state" : {
-        "revision" : "eb7c2dfa16e5307b76fb958fba9a6a83cfdce4d6",
-        "version" : "0.1.1"
+        "revision" : "5759bd7c0431182ca728716537bb042925689bed",
+        "version" : "0.1.2"
       }
     },
     {
