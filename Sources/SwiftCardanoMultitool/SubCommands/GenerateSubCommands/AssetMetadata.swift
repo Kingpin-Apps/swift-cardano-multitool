@@ -27,6 +27,8 @@ extension GenerateMainCommand {
             aliases: ["assetmeta"]
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "Stem of the policy on disk. Loads <name>.policy.{id,script,skey}.", completion: .fileStems)
         var policyName: String? = nil
 

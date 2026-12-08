@@ -16,6 +16,8 @@ extension GenerateMainCommand {
             abstract: "Generate a Cardano native-script minting policy."
         )
 
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the policy. Files will be saved as <name>.policy.vkey, <name>.policy.skey (or <name>.policy.hwsfile), <name>.policy.script and <name>.policy.id.", completion: .fileStems)
         var policyName: String? = nil
 
@@ -308,12 +310,14 @@ extension GenerateMainCommand {
                         let keyPair = try PaymentKeyPair.generate()
                         try keyPair.verificationKey.save(to: policyVKey.string)
 
-                        skey = try TextEnvelope.load(
-                            from: try keyPair.signingKey.toTextEnvelope()!
+                        // Decode the envelope JSON itself: TextEnvelope.load(from:) reads a file path.
+                        skey = try JSONDecoder().decode(
+                            TextEnvelope.self,
+                            from: try keyPair.signingKey.toTextEnvelope()!.toData
                         )
                 }
 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the Policy-SKEY (empty to abort)"))",
                     cleanup: [policyVKey, policySKey]
                 )

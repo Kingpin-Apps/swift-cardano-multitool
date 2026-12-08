@@ -21,6 +21,8 @@ extension SignMainCommand {
             """
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .customLong("payment-address"), help: "Rewards address (bech32 or path to .addr file). Required for registration.", completion: .file())
         var paymentAddress: String? = nil
 
@@ -104,7 +106,7 @@ extension SignMainCommand {
                 try await wizard()
             }
 
-            let stakeKey = try SignerUtils.resolveSecretKey(secretKey!)
+            let stakeKey = try await SignerUtils.resolveSecretKey(secretKey!)
             let resolvedNonce = nonce ?? SignerUtils.currentMainnetSlotNonce()
 
             let aux: AuxiliaryData

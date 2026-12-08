@@ -36,6 +36,8 @@ extension TransactionMainCommand {
         
         // MARK: - Required Arguments
         
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: [.short, .long], help: "The file path to the transaction to submit.")
         var txFile: FilePath?
         
@@ -301,26 +303,29 @@ extension TransactionMainCommand {
                         // relative paths against the user's cwd.
                         let resolvedTxFile = try await effectiveTxFile
                         let txBodyArg = FileUtils.absolutePath(resolvedTxFile).string
-                        let signingKeyArg = FileUtils.absolutePath(signingKey).string
-                        if writesWitnessFiles {
-                            try await FileUtils.unlockIfExists(witnessFile)
-                            _ = try await cli.transaction.witness(
-                                arguments: [
-                                    "--tx-body-file", txBodyArg,
-                                    "--signing-key-file", signingKeyArg,
-                                    "--out-file", FileUtils.absolutePath(witnessFile).string
-                                ]
-                            )
-                            try await FileUtils.fileLock(witnessFile)
-                        } else {
-                            let witness = try await cli.transaction.witness(
-                                arguments: [
-                                    "--tx-body-file", txBodyArg,
-                                    "--signing-key-file", signingKeyArg,
-                                    "--out-file", "/dev/stdout"
-                                ]
-                            )
-                            print(witness)
+                        // An encrypted key is decrypted to a private file deleted after this call.
+                        try await EncryptedKeyUtils.withCLIReadablePath(signingKey) { readableKey in
+                            let signingKeyArg = readableKey.string
+                            if writesWitnessFiles {
+                                try await FileUtils.unlockIfExists(witnessFile)
+                                _ = try await cli.transaction.witness(
+                                    arguments: [
+                                        "--tx-body-file", txBodyArg,
+                                        "--signing-key-file", signingKeyArg,
+                                        "--out-file", FileUtils.absolutePath(witnessFile).string
+                                    ]
+                                )
+                                try await FileUtils.fileLock(witnessFile)
+                            } else {
+                                let witness = try await cli.transaction.witness(
+                                    arguments: [
+                                        "--tx-body-file", txBodyArg,
+                                        "--signing-key-file", signingKeyArg,
+                                        "--out-file", "/dev/stdout"
+                                    ]
+                                )
+                                print(witness)
+                            }
                         }
                     }
                     
@@ -331,7 +336,7 @@ extension TransactionMainCommand {
                         
                         switch method {
                             case .softwareKey(let skeyPath):
-                                skeyType = try SigningKeyType.load(from: skeyPath.string)
+                                skeyType = try await EncryptedKeyUtils.signingKey(at: skeyPath)
                             case .hardwareWallet:
                                 noora.error("Hardware wallet signing is not supported in software key signing method.")
                                 throw ExitCode.validationFailure

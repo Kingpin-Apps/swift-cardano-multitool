@@ -13,6 +13,8 @@ extension QueryMainCommand {
             abstract: "Query on-chain registration, anchor metadata, and CIP-100 signatures for a DRep."
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Argument(help: "DRep identifier: bech32 (drep1…, drep_script1…, drep_always_abstain, drep_always_no_confidence), hex hash, or .drep / .drep.id / .drep.vkey file.")
         var drep: SwiftCardanoCore.DRep? = nil
 

@@ -12,6 +12,8 @@ extension GenerateMainCommand {
             abstract: "Generate the node VRF keys."
         )
         
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the pool. The node VRF keys will be saved as <name>.vrf.vkey and <name>.vrf.skey.", completion: .fileStems)
         var poolName: String? = nil
         
@@ -152,12 +154,14 @@ extension GenerateMainCommand {
                         let vrfKeyPair = try VRFKeyPair.generate()
                         try vrfKeyPair.verificationKey.save(to: vrfVKey.string)
                         
-                        skey = try TextEnvelope.load(
-                            from: try vrfKeyPair.signingKey.toTextEnvelope()!
+                        // Decode the envelope JSON itself: TextEnvelope.load(from:) reads a file path.
+                        skey = try JSONDecoder().decode(
+                            TextEnvelope.self,
+                            from: try vrfKeyPair.signingKey.toTextEnvelope()!.toData
                         )
                 }
                 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the VRF-SKEY (empty to abort)"))",
                     cleanup: [vrfVKey, vrfSKey]
                 )

@@ -12,6 +12,10 @@ extension GenerateMainCommand {
             abstract: "Rotate KES Keys and Node Operational Certificate."
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The base name of the pool. Key files are looked up as <poolName>.kes-XXX.skey etc.", completion: .fileStems)
         var poolName: String? = nil
 

@@ -202,7 +202,8 @@ Most commands require a configuration file that tells `scm` how to connect to th
 | `CARDANO_MULTITOOL_CONFIG` | Path to the main config file (JSON, TOML, or YAML) |
 | `CARDANO_MULTITOOL_CONFIGS` | Path to a named-configs index file (multi-environment setups) |
 | `BLOCKFROST_PROJECT_ID` | Blockfrost API project ID |
-| `CARDANO_MULTITOOL_DECRYPT_PASSWORD` | Pre-supply a decryption password (skips interactive prompt) |
+| `CARDANO_MULTITOOL_DECRYPT_PASSWORD` | Pre-supply a decryption password (skips interactive prompt; `--decrypt-password` overrides it) |
+| `CARDANO_MULTITOOL_ENCRYPT_PASSWORD` | Pre-supply the password for encrypting new keys (skips both prompts; `--encrypt-password` overrides it) |
 | `CARDANO_MULTITOOL_SKIP_PROMPT` | Set to `1` to skip interactive confirmations |
 | `CARDANO_MULTITOOL_USE_CARDANO_CLI` | Set to `1` to force cardano-cli backend |
 | `CARDANO_MULTITOOL_USE_SWIFT_CARDANO` | Set to `1` to force Swift Cardano backend |
@@ -596,7 +597,7 @@ scm protect encrypt   # Encrypt a file with a password
 scm protect decrypt   # Decrypt an encrypted file
 ```
 
-Set `CARDANO_MULTITOOL_DECRYPT_PASSWORD` to skip the interactive password prompt in scripts.
+Set `CARDANO_MULTITOOL_ENCRYPT_PASSWORD` / `CARDANO_MULTITOOL_DECRYPT_PASSWORD` (or pass `--encrypt-password` / `--decrypt-password`) to skip the interactive password prompts in scripts. Prefer the variables: flag values show up in the process list and shell history.
 
 ---
 

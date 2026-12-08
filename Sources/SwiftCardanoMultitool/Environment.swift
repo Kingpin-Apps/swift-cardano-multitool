@@ -14,6 +14,7 @@ enum Environment: String {
     case config = "CARDANO_MULTITOOL_CONFIG"
     case configs = "CARDANO_MULTITOOL_CONFIGS"
     case decryptPassword = "CARDANO_MULTITOOL_DECRYPT_PASSWORD"
+    case encryptPassword = "CARDANO_MULTITOOL_ENCRYPT_PASSWORD"
     case skipPrompt = "CARDANO_MULTITOOL_SKIP_PROMPT"
     case useCardanoCLI = "CARDANO_MULTITOOL_USE_CARDANO_CLI"
     case useSwiftCardano = "CARDANO_MULTITOOL_USE_SWIFT_CARDANO"

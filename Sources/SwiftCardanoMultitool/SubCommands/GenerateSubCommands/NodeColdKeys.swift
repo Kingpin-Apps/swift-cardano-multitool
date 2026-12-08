@@ -12,6 +12,8 @@ extension GenerateMainCommand {
             abstract: "Generate the node cold keys."
         )
         
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the pool. The node cold keys will be saved as <name>.cold.vkey, <name>.cold.skey and <name>.cold.counter.", completion: .fileStems)
         var poolName: String? = nil
         
@@ -201,12 +203,14 @@ extension GenerateMainCommand {
                             .createNewCounter(coldVerificationKey: poolKeyPair.verificationKey)
                         try counter.save(to: poolCounter.string)
                         
-                        skey = try TextEnvelope.load(
-                            from: try poolKeyPair.signingKey.toTextEnvelope()!
+                        // Decode the envelope JSON itself: TextEnvelope.load(from:) reads a file path.
+                        skey = try JSONDecoder().decode(
+                            TextEnvelope.self,
+                            from: try poolKeyPair.signingKey.toTextEnvelope()!.toData
                         )
                 }
                 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the Cold-SKEY (empty to abort)"))",
                     cleanup: [poolVKey, poolSKey, poolCounter]
                 )

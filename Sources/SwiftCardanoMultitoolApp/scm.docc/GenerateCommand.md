@@ -45,6 +45,12 @@ scm generate node-cold-keys \
   --pool-name myPool \
   --key-gen-method enc
 
+# Encrypted signing key, password from CARDANO_MULTITOOL_ENCRYPT_PASSWORD
+# (or --encrypt-password) instead of a prompt
+CARDANO_MULTITOOL_ENCRYPT_PASSWORD="your-password" scm generate node-cold-keys \
+  --pool-name myPool \
+  --key-gen-method enc
+
 # Hardware-wallet-backed cold key
 scm generate node-cold-keys \
   --pool-name myPool \

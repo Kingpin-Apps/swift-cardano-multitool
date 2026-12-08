@@ -12,13 +12,15 @@ extension ProtectMainCommand {
             abstract: "Decrypt your SKEY-Files with a password."
         )
         
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the file to decrypt.")
         var fileName: FilePath? = nil
 
         @Flag(
             name: [.customShort("y"), .long],
             help: """
-                Answer yes to every confirmation. Combined with \(Environment.decryptPassword.rawValue) \
+                Answer yes to every confirmation. Combined with --decrypt-password (or \(Environment.decryptPassword.rawValue)) \
                 and --file-name this lets 'protect decrypt' run without a terminal.
                 """
         )
@@ -45,7 +47,7 @@ extension ProtectMainCommand {
                 }
                 if Environment.get(.decryptPassword) == nil {
                     missing.append(
-                        "Set \(Environment.decryptPassword.rawValue) to supply the password, which has no command-line flag."
+                        "Pass --decrypt-password or set \(Environment.decryptPassword.rawValue) to supply the password."
                     )
                 }
                 if fileName == nil {

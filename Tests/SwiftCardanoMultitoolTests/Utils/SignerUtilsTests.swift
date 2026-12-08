@@ -192,9 +192,9 @@ struct SignerUtilsTests {
 struct SignerUtilsResolveSecretKeyTests {
 
     @Test("32-byte hex yields a non-extended SigningKey")
-    func resolveStandardKey() throws {
+    func resolveStandardKey() async throws {
         let hex = Data(repeating: 0xab, count: 32).toHex
-        let result = try SignerUtils.resolveSecretKey(hex)
+        let result = try await SignerUtils.resolveSecretKey(hex)
         guard case .signingKey = result else {
             Issue.record("expected .signingKey, got \(result)")
             return
@@ -202,9 +202,9 @@ struct SignerUtilsResolveSecretKeyTests {
     }
 
     @Test("128-byte hex yields an extended signing key")
-    func resolveExtendedKey() throws {
+    func resolveExtendedKey() async throws {
         let hex = Data(repeating: 0xab, count: 128).toHex
-        let result = try SignerUtils.resolveSecretKey(hex)
+        let result = try await SignerUtils.resolveSecretKey(hex)
         guard case .extendedSigningKey = result else {
             Issue.record("expected .extendedSigningKey, got \(result)")
             return
@@ -212,16 +212,16 @@ struct SignerUtilsResolveSecretKeyTests {
     }
 
     @Test("64- and 96-byte extended hex is rejected", arguments: [64, 96])
-    func resolveShortExtendedKey(count: Int) {
-        #expect(throws: (any Error).self) {
-            _ = try SignerUtils.resolveSecretKey(Data(repeating: 0xab, count: count).toHex)
+    func resolveShortExtendedKey(count: Int) async {
+        await #expect(throws: (any Error).self) {
+            _ = try await SignerUtils.resolveSecretKey(Data(repeating: 0xab, count: count).toHex)
         }
     }
 
     @Test("non-hex non-file input throws")
-    func resolveBadInput() {
-        #expect(throws: (any Error).self) {
-            _ = try SignerUtils.resolveSecretKey("not-a-key")
+    func resolveBadInput() async {
+        await #expect(throws: (any Error).self) {
+            _ = try await SignerUtils.resolveSecretKey("not-a-key")
         }
     }
 }

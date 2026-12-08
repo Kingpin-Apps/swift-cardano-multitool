@@ -417,11 +417,11 @@ extension CertificateMainCommand {
                             throw ExitCode.validationFailure
                         }
 
-                        // Catch a key for a different pool before paying fees. Encrypted
-                        // keys can't be loaded here; the Sign step will decrypt them.
-                        if let coldSKey = try? StakePoolSigningKey.load(from: coldSkeyPath.string) {
-                            let coldVKey: StakePoolVerificationKey = try coldSKey.toVerificationKey()
-                            guard try coldVKey.poolKeyHash() == poolKeyHash else {
+                        // Catch a key for a different pool before paying fees. An encrypted
+                        // key is checked through the .vkey beside it (no password needed); the
+                        // Sign step decrypts the key itself.
+                        if let coldKeyHash = PoolKeyFileMatcher.poolKeyHash(ofColdSkeyFile: coldSkeyPath) {
+                            guard coldKeyHash == poolKeyHash else {
                                 noora.error(.alert(
                                     "Cold signing key does not belong to pool \(poolIdBech).",
                                     takeaways: ["Check that \(coldSkeyPath.string) is the cold key for the pool being retired."]

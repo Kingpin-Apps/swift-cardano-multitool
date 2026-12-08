@@ -74,10 +74,12 @@ public enum SignerUtils {
     // MARK: - Key inputs
 
     /// Resolve a signing key from a file path or raw hex.
+    /// An encrypted key file is decrypted with the password from `--decrypt-password`,
+    /// `CARDANO_MULTITOOL_DECRYPT_PASSWORD` or a prompt.
     /// Bech32 (`ed25519_sk…`) is not yet supported — pass the `.skey` file or hex instead.
-    public static func resolveSecretKey(_ input: String) throws -> SigningKeyType {
+    public static func resolveSecretKey(_ input: String) async throws -> SigningKeyType {
         if FileManager.default.fileExists(atPath: input) {
-            return try SigningKeyType.load(from: input)
+            return try await EncryptedKeyUtils.signingKey(at: FilePath(input))
         }
         if let data = Data(hexString: input) {
             if data.count == 32 {

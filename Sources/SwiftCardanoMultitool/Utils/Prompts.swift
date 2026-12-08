@@ -290,9 +290,7 @@ func getDRep(title: TerminalText? = nil) async throws -> DRep {
                 description: ".drep.skey and .json files are suggested.",
                 fileMatches: { $0.hasSuffix(".drep.skey") || $0.hasSuffix(".json") }
             )
-            let drepSKey = try DRepSigningKey.load(
-                from: FileUtils.absolutePath(drepFileName).string
-            )
+            let drepSKey = try await EncryptedKeyUtils.load(DRepSigningKey.self, from: FileUtils.absolutePath(drepFileName))
             let drepVKey: DRepVerificationKey = try drepSKey.toVerificationKey()
             return DRep(credential: .verificationKeyHash(try drepVKey.hash()))
         case .mnemonics:
@@ -349,9 +347,7 @@ func getPoolOperator(title: TerminalText? = nil) async throws -> PoolOperator {
                 description: ".node.skey and .json files are suggested.",
                 fileMatches: { $0.hasSuffix(".node.skey") || $0.hasSuffix(".json") }
             )
-            let poolOperatorSKey = try StakePoolSigningKey.load(
-                from: FileUtils.absolutePath(poolOperatorFileName).string
-            )
+            let poolOperatorSKey = try await EncryptedKeyUtils.load(StakePoolSigningKey.self, from: FileUtils.absolutePath(poolOperatorFileName))
             let poolOperatorVKey: StakePoolVerificationKey = try poolOperatorSKey.toVerificationKey()
             return PoolOperator(poolKeyHash: try poolOperatorVKey.poolKeyHash())
     }
@@ -409,7 +405,7 @@ func getCommitteeColdCredential(title: TerminalText? = nil) async throws -> Comm
                 description: ".cc-cold.skey and .json files are suggested.",
                 fileMatches: { $0.hasSuffix(".cc-cold.skey") || $0.hasSuffix(".json") }
             )
-            let skey = try CommitteeColdSigningKey.load(from: FileUtils.absolutePath(fileName).string)
+            let skey = try await EncryptedKeyUtils.load(CommitteeColdSigningKey.self, from: FileUtils.absolutePath(fileName))
             let vkey: CommitteeColdVerificationKey = try skey.toVerificationKey()
             return CommitteeColdCredential(credential: .verificationKeyHash(try vkey.hash()))
     }
@@ -456,7 +452,7 @@ func getCommitteeHotCredential(title: TerminalText? = nil) async throws -> Commi
                 description: ".cc-hot.skey and .json files are suggested.",
                 fileMatches: { $0.hasSuffix(".cc-hot.skey") || $0.hasSuffix(".json") }
             )
-            let skey = try CommitteeHotSigningKey.load(from: FileUtils.absolutePath(fileName).string)
+            let skey = try await EncryptedKeyUtils.load(CommitteeHotSigningKey.self, from: FileUtils.absolutePath(fileName))
             let vkey: CommitteeHotVerificationKey = try skey.toVerificationKey()
             return CommitteeHotCredential(credential: .verificationKeyHash(try vkey.hash()))
     }
@@ -503,7 +499,7 @@ func getDRepCredential(title: TerminalText? = nil) async throws -> DRepCredentia
                 description: ".drep.skey and .json files are suggested.",
                 fileMatches: { $0.hasSuffix(".drep.skey") || $0.hasSuffix(".json") }
             )
-            let skey = try DRepSigningKey.load(from: FileUtils.absolutePath(fileName).string)
+            let skey = try await EncryptedKeyUtils.load(DRepSigningKey.self, from: FileUtils.absolutePath(fileName))
             let vkey: DRepVerificationKey = try skey.toVerificationKey()
             return DRepCredential(credential: .verificationKeyHash(try vkey.hash()))
     }

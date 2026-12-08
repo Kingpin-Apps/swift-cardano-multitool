@@ -17,6 +17,8 @@ extension SignMainCommand {
             """
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .long, help: "UTF-8 string payload to sign.")
         var data: String? = nil
 
@@ -77,7 +79,7 @@ extension SignMainCommand {
                 try await wizard()
             }
             let payload = try SignerUtils.resolveData(text: data, hex: dataHex, file: dataFile)
-            let key = try SignerUtils.resolveSecretKey(secretKey!)
+            let key = try await SignerUtils.resolveSecretKey(secretKey!)
             let network: Network = testnet ? .preprod : .mainnet
             let signed = try Signer.CIP8.sign(
                 payload: payload,

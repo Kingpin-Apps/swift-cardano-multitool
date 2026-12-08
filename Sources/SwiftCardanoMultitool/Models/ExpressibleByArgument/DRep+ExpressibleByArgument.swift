@@ -128,6 +128,12 @@ extension DRep: @retroactive ExpressibleByArgument {
             guard let hash = try? vkey.hash() else { return nil }
             return DRep(credential: .verificationKeyHash(hash))
         }
+        // An encrypted DRep key is identified through the .vkey beside it.
+        if let vkeyPath = EncryptedKeyUtils.verificationKeyBesideEncrypted(FilePath(filePath)),
+           let vkey = try? DRepVerificationKey.load(from: vkeyPath.string),
+           let hash = try? vkey.hash() {
+            return DRep(credential: .verificationKeyHash(hash))
+        }
         if let skey = try? DRepSigningKey.load(from: filePath) {
             guard let derived: DRepVerificationKey = try? skey.toVerificationKey(),
                   let hash = try? derived.hash() else {

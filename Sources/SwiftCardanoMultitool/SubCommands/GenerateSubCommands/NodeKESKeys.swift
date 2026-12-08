@@ -14,6 +14,8 @@ extension GenerateMainCommand {
             abstract: "Generate the node KES keys."
         )
         
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the pool. The node KES keys will be saved as <name>.kes-XXX.vkey and <name>.kes-XXX.skey.", completion: .fileStems)
         var poolName: String? = nil
         
@@ -219,12 +221,14 @@ extension GenerateMainCommand {
                         let kesKeyPair = try KESKeyPair.generate()
                         try kesKeyPair.verificationKey.save(to: kesVKey.string)
                         
-                        skey = try TextEnvelope.load(
-                            from: try kesKeyPair.signingKey.toTextEnvelope()!
+                        // Decode the envelope JSON itself: TextEnvelope.load(from:) reads a file path.
+                        skey = try JSONDecoder().decode(
+                            TextEnvelope.self,
+                            from: try kesKeyPair.signingKey.toTextEnvelope()!.toData
                         )
                 }
                 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the KES-SKEY (empty to abort)"))",
                     cleanup: [kesVKey, kesSKey]
                 )

@@ -390,6 +390,12 @@ struct PoolKeyFileMatcher {
 
     /// The stake key hash of a stake signing key file (normal or extended), if it can be read.
     static func stakeKeyHash(ofSkeyFile path: FilePath) -> VerificationKeyHash? {
+        // An encrypted key is matched through the .vkey beside it, without its password.
+        if let vkeyPath = EncryptedKeyUtils.verificationKeyBesideEncrypted(path) {
+            let vkey = (try? StakeVerificationKey.load(from: vkeyPath.string))
+                ?? (try? StakeExtendedVerificationKey.load(from: vkeyPath.string)).flatMap { try? $0.toNonExtended() }
+            return vkey.flatMap { try? $0.hash() }
+        }
         guard let data = FileManager.default.contents(atPath: path.string),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else { return nil }
@@ -416,6 +422,10 @@ struct PoolKeyFileMatcher {
 
     /// The pool key hash of a cold signing key file, if it can be read.
     static func poolKeyHash(ofColdSkeyFile path: FilePath) -> PoolKeyHash? {
+        // An encrypted key is matched through the .vkey beside it, without its password.
+        if let vkeyPath = EncryptedKeyUtils.verificationKeyBesideEncrypted(path) {
+            return (try? StakePoolVerificationKey.load(from: vkeyPath.string)).flatMap { try? $0.poolKeyHash() }
+        }
         guard let skey = try? StakePoolSigningKey.load(from: path.string),
               skey._type.hasPrefix("StakePoolSigningKey"),
               let vkey: StakePoolVerificationKey = try? skey.toVerificationKey() else { return nil }

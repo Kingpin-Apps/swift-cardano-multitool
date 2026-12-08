@@ -14,6 +14,8 @@ extension QueryMainCommand {
             aliases: ["committee", "cc"]
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Argument(help: "Cold or hot credential: bech32 (cc_cold1…/cc_hot1…), hex hash, or .cc-cold.* / .cc-hot.* file.")
         var credential: CommitteeMemberCredential? = nil
 

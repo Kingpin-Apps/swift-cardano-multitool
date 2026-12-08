@@ -13,6 +13,8 @@ extension GenerateMainCommand {
             abstract: "Generate the node operational certificate."
         )
         
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the pool. The node opcert will be saved as <poolName>.node-XXX.opcert.", completion: .fileStems)
         var poolName: String? = nil
         
@@ -296,12 +298,8 @@ extension GenerateMainCommand {
                     
                     spacedPrint("Generating a new opcert from a cli signing key \(pathComponent(poolSKey.string))")
                     
-                    let tempDirectory = FileManager.default.temporaryDirectory
-                    let tempFile = tempDirectory.appendingPathComponent(UUID().uuidString + ".skey")
-                    
-                    defer { try? FileManager.default.removeItem(at: tempFile) }
-                    
-                    try skey.save(to: tempFile.path)
+                    // The key is already decrypted in memory; it never goes back to disk.
+                    let skeyJSON = try EncryptedKeyUtils.envelopeJSON(skey)
                     
                     switch tool {
                         case .cardanoCLI:
@@ -309,19 +307,21 @@ extension GenerateMainCommand {
                                 configuration: config.toSwiftCardanoUtilsConfig()
                             )
                             
-                            let _ = try await cli.node.issueOpCert(
-                                kesVerificationKeyFile: kesVkeyFile.string,
-                                coldSigningKeyFile: tempFile.path,
-                                operationalCertificateIssueCounterFile: nodeCounter.string,
-                                kesPeriod: kesExpire.currentKESPeriod,
-                                outFile: opcert.string
-                            )
+                            try await EncryptedKeyUtils.withDecryptedKeyFile(skeyJSON, name: "cold.skey") { coldSKeyFile in
+                                let _ = try await cli.node.issueOpCert(
+                                    kesVerificationKeyFile: kesVkeyFile.string,
+                                    coldSigningKeyFile: coldSKeyFile.string,
+                                    operationalCertificateIssueCounterFile: nodeCounter.string,
+                                    kesPeriod: kesExpire.currentKESPeriod,
+                                    outFile: opcert.string
+                                )
+                            }
                             
                         default:
                             var issueCounter = try OperationalCertificateIssueCounter.load(from: nodeCounter.string)
                             let operationalCertificate = try OperationalCertificate.issue(
                                 kesVerificationKey: KESVerificationKey.load(from: kesVkeyFile.string),
-                                coldSigningKey: StakePoolSigningKey.load(from: tempFile.path),
+                                coldSigningKey: StakePoolSigningKey.fromTextEnvelope(skeyJSON),
                                 operationalCertificateIssueCounter: &issueCounter,
                                 kesPeriod: UInt64(kesExpire.currentKESPeriod)
                             )

@@ -29,6 +29,8 @@ extension TransactionMainCommand {
         
         // MARK: - Required Arguments
         
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: [.short, .long], help: "The file path to the transaction to submit.")
         var txFile: FilePath?
         
@@ -262,24 +264,26 @@ extension TransactionMainCommand {
                         logger: logger
                     )
                     
-                    // Absolutize paths: cardano-cli does not resolve them against the
-                    // user's cwd, so relative paths (e.g. a relative --signing-keys)
-                    // would not be found.
-                    let skeyArgs = signingKeys.flatMap {
-                        ["--signing-key-file", FileUtils.absolutePath($0).string]
-                    }
+                    // The paths come back absolute (cardano-cli does not resolve relative paths
+                    // against the user's cwd), with encrypted keys decrypted to short-lived private files.
+                    try await EncryptedKeyUtils.withCLIReadablePaths(signingKeys) { readableKeys in
+                        let skeyArgs = readableKeys.flatMap {
+                            ["--signing-key-file", $0.string]
+                        }
 
-                    _ = try await cli.transaction.sign(
-                        arguments: [
-                            "--tx-body-file", FileUtils.absolutePath(effectiveTxFile).string,
-                            "--out-file", FileUtils.absolutePath(outFile).string
-                        ] + skeyArgs
-                    )
+                        _ = try await cli.transaction.sign(
+                            arguments: [
+                                "--tx-body-file", FileUtils.absolutePath(effectiveTxFile).string,
+                                "--out-file", FileUtils.absolutePath(outFile).string
+                            ] + skeyArgs
+                        )
+                    }
                 } else {
-                    let keys: [SigningKeyType] = try signingMethods.map { method in
+                    var keys: [SigningKeyType] = []
+                    for method in signingMethods {
                         switch method {
                             case .softwareKey(let skeyPath):
-                                return try SigningKeyType.load(from: skeyPath.string)
+                                keys.append(try await EncryptedKeyUtils.signingKey(at: skeyPath))
                             case .hardwareWallet:
                                 noora.error("Hardware wallet signing is not supported in software key signing method.")
                                 throw ExitCode.validationFailure

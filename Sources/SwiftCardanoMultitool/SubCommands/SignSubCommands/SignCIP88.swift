@@ -18,6 +18,8 @@ extension SignMainCommand {
             """
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .customLong("calidus-public-key"), help: "Calidus public key (path to .vkey or raw hex).", completion: .file())
         var calidusPublicKey: String? = nil
 
@@ -65,7 +67,7 @@ extension SignMainCommand {
             if calidusBytes.count == 64 {
                 calidusBytes = calidusBytes.prefix(32)
             }
-            let poolKey = try SignerUtils.resolveSecretKey(secretKey!)
+            let poolKey = try await SignerUtils.resolveSecretKey(secretKey!)
             let resolvedNonce = nonce ?? SignerUtils.currentMainnetSlotNonce()
 
             let aux = try Signer.CIP88.makeCalidusRegistration(

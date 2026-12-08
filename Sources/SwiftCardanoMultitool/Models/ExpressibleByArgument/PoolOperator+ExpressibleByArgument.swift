@@ -110,6 +110,12 @@ extension PoolOperator: @retroactive ExpressibleByArgument {
             guard let poolKeyHash = try? vkey.poolKeyHash() else { return nil }
             return PoolOperator(poolKeyHash: poolKeyHash)
         }
+        // An encrypted cold key is identified through the .vkey beside it.
+        if let vkeyPath = EncryptedKeyUtils.verificationKeyBesideEncrypted(FilePath(filePath)),
+           let vkey = try? StakePoolVerificationKey.load(from: vkeyPath.string),
+           let poolKeyHash = try? vkey.poolKeyHash() {
+            return PoolOperator(poolKeyHash: poolKeyHash)
+        }
         if let skey = try? StakePoolSigningKey.load(from: filePath) {
             guard let derived: StakePoolVerificationKey = try? skey.toVerificationKey(),
                   let poolKeyHash = try? derived.poolKeyHash() else {

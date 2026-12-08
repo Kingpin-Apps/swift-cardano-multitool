@@ -22,6 +22,8 @@ extension GenerateMainCommand {
             aliases: ["poolid"]
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the pool. The files will be saved as <name>.pool.id and <name>.pool.id-bech.", completion: .fileStems)
         var poolName: String? = nil
 

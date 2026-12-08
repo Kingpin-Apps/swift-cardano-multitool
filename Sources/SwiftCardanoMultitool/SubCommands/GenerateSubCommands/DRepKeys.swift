@@ -16,6 +16,8 @@ extension GenerateMainCommand {
             abstract: "Generate Cardano governance DRep (Delegated Representative) keys."
         )
 
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the DRep. The key files will be saved as <name>.drep.vkey, <name>.drep.skey (or <name>.drep.hwsfile) and <name>.drep.id.", completion: .fileStems)
         var drepName: String? = nil
 
@@ -431,8 +433,10 @@ extension GenerateMainCommand {
                         let drepKeyPair = try DRepKeyPair.generate()
                         try drepKeyPair.verificationKey.save(to: drepVKey.string)
 
-                        skey = try TextEnvelope.load(
-                            from: try drepKeyPair.signingKey.toTextEnvelope()!
+                        // Decode the envelope JSON itself: TextEnvelope.load(from:) reads a file path.
+                        skey = try JSONDecoder().decode(
+                            TextEnvelope.self,
+                            from: try drepKeyPair.signingKey.toTextEnvelope()!.toData
                         )
                 }
 
@@ -449,7 +453,7 @@ extension GenerateMainCommand {
                     ]
                 )
 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the DRep-SKEY (empty to abort)"))",
                     cleanup: [drepVKey, drepSKey, drepId]
                 )

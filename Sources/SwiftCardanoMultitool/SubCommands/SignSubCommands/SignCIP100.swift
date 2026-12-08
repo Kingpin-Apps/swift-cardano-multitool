@@ -16,6 +16,8 @@ extension SignMainCommand {
             """
         )
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .long, help: "UTF-8 JSON-LD document to sign.")
         var data: String? = nil
 
@@ -53,7 +55,7 @@ extension SignMainCommand {
                 try await wizard()
             }
             let document = try SignerUtils.resolveData(text: data, hex: nil, file: dataFile)
-            let key = try SignerUtils.resolveSecretKey(secretKey!)
+            let key = try await SignerUtils.resolveSecretKey(secretKey!)
             let signed = try await Signer.CIP100.signMetadata(
                 document: document,
                 signingKey: key,

@@ -12,9 +12,21 @@ extension ProtectMainCommand {
             abstract: "Encrypt your SKEY-Files with a password."
         )
         
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the file to encrypt.")
         var fileName: FilePath? = nil
-        
+
+        @Flag(
+            name: [.customShort("y"), .long],
+            help: """
+                Answer yes to every confirmation. Combined with --encrypt-password (or \
+                \(Environment.encryptPassword.rawValue)) and --file-name this lets \
+                'protect encrypt' run without a terminal.
+                """
+        )
+        var yes: Bool = false
+
         mutating func validate() throws {}
         
         mutating func wizard() async throws {
@@ -26,18 +38,32 @@ extension ProtectMainCommand {
         }
         
         mutating func run() async throws {
-            // Encryption needs interactive confirmation and a password (no flags
-            // for those), so fail clearly instead of aborting inside a prompt
-            // when there is no interactive terminal.
-            guard isInteractiveSession() else {
-                noora.error(.alert(
-                    "'protect encrypt' requires an interactive terminal.",
-                    takeaways: [
-                        "It prompts for confirmation and an encryption password, which have no command-line flags.",
-                        "Run it in an interactive shell (not piped/CI), and make sure CARDANO_MULTITOOL_SKIP_PROMPT is not set."
-                    ]
-                ))
-                throw ExitCode.validationFailure
+            // Without a terminal every input must come from the command line: --yes for the
+            // confirmations, the flag or environment for the password and --file-name for the file.
+            if !isInteractiveSession() {
+                var missing: [TerminalText] = []
+                if !yes {
+                    missing.append("Pass --yes to answer the confirmations, which otherwise need a terminal.")
+                }
+                if Environment.get(.encryptPassword) == nil {
+                    missing.append(
+                        "Pass --encrypt-password or set \(Environment.encryptPassword.rawValue) to supply the password."
+                    )
+                }
+                if fileName == nil {
+                    missing.append("Pass --file-name, since the file cannot be chosen interactively.")
+                }
+
+                if !missing.isEmpty {
+                    missing.append(
+                        "Or run it in an interactive shell and make sure CARDANO_MULTITOOL_SKIP_PROMPT is not set."
+                    )
+                    noora.error(.alert(
+                        "'protect encrypt' requires an interactive terminal, or enough input to run without one.",
+                        takeaways: missing
+                    ))
+                    throw ExitCode.validationFailure
+                }
             }
 
             if fileName == nil {
@@ -62,7 +88,7 @@ extension ProtectMainCommand {
                 throw ExitCode.validationFailure
             }
             
-            let confirm = noora.yesOrNoChoicePrompt(
+            let confirm = yes || noora.yesOrNoChoicePrompt(
                 title: "Confirmation",
                 question: "Is this correct, continue?",
                 defaultAnswer: false,
@@ -74,7 +100,7 @@ extension ProtectMainCommand {
                 throw ExitCode.success
             }
             
-            let password = try await PasswordUtils.getConfirmedPassword(
+            let password = try await PasswordUtils.getEncryptionPassword(
                 prompt: "\(.secondary("Please provide a strong password (min. 10 chars, uppercase, lowercase, specialchars) for the encryption ... (empty to abort)"))"
             )
             
@@ -93,7 +119,7 @@ extension ProtectMainCommand {
             ))
             try noora.json(skey)
             
-            let saveFile = noora.yesOrNoChoicePrompt(
+            let saveFile = yes || noora.yesOrNoChoicePrompt(
                 title: "Save File",
                 question: "Write encrypted SKEY-File to disc?",
                 defaultAnswer: false,

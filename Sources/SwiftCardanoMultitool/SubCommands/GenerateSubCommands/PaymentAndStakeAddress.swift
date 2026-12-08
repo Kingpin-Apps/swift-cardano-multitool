@@ -14,6 +14,8 @@ extension GenerateMainCommand {
             abstract: "Generate a payment and stake address."
         )
         
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the address. The keys and addresses will be saved as <name>.payment.vkey, <name>.payment.skey, <name>.stake.vkey, <name>.stake.skey, <name>.payment.addr and <name>.stake.addr.", completion: .fileStems)
         var addressName: String? = nil
         
@@ -217,14 +219,14 @@ extension GenerateMainCommand {
                 try await FileUtils.fileLock(stakeSKey)
                 
                 print(noora.format(
-                    "\n\(prefix)Stake(Rewards)-Verification-Key\(extraDescription): \(pathComponent(paymentVKey.string))\n"
+                    "\n\(prefix)Stake(Rewards)-Verification-Key\(extraDescription): \(pathComponent(stakeVKey.string))\n"
                 ))
-                try await FileUtils.displayFile(paymentVKey)
+                try await FileUtils.displayFile(stakeVKey)
                 
                 print(noora.format(
-                    "\n\(prefix)Stake(Rewards)-Signing-Key\(extraDescription): \(pathComponent(paymentSKey.string))\n"
+                    "\n\(prefix)Stake(Rewards)-Signing-Key\(extraDescription): \(pathComponent(stakeSKey.string))\n"
                 ))
-                try await FileUtils.displayFile(paymentSKey)
+                try await FileUtils.displayFile(stakeSKey)
                 
                 print("\n")
             }
@@ -493,12 +495,14 @@ extension GenerateMainCommand {
                         let paymentKeyPair = try PaymentKeyPair.generate()
                         try paymentKeyPair.verificationKey.save(to: paymentVKey.string)
                         
-                        skey = try TextEnvelope.load(
-                            from: try paymentKeyPair.signingKey.toTextEnvelope()!
+                        // Decode the envelope JSON itself: TextEnvelope.load(from:) reads a file path.
+                        skey = try JSONDecoder().decode(
+                            TextEnvelope.self,
+                            from: try paymentKeyPair.signingKey.toTextEnvelope()!.toData
                         )
                 }
                 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the Payment-SKEY (empty to abort)"))",
                     cleanup: [paymentVKey, paymentSKey]
                 )
@@ -716,15 +720,15 @@ extension GenerateMainCommand {
                         )
                         let stakeKeyPair = try StakeKeyPair.generate()
                         try stakeKeyPair.verificationKey.save(to: stakeVKey.string)
-                        try stakeKeyPair.signingKey.save(to: stakeSKey.string)
                         
+                        // Only the encrypted key is written, below.
                         skey = try JSONDecoder().decode(
                             TextEnvelope.self,
                             from: stakeKeyPair.signingKey.toJSON()!.toData
                         )
                 }
                 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the Stake-SKEY (empty to abort)"))",
                     cleanup: [stakeVKey, stakeSKey]
                 )
@@ -741,7 +745,7 @@ extension GenerateMainCommand {
                 
                 try skey.save(to: stakeSKey.string)
                 
-                try await lockAndPrintPaymentKeys()
+                try await lockAndPrintStakeKeys()
             }
             else if keyGenMethod == .hw || keyGenMethod == .hwMulti {
                 let hwcli = try await CardanoHWCLI(

@@ -33,6 +33,8 @@ extension QueryMainCommand {
             aliases: ["pool"]
         )
         
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Argument(help: "The stake pool to query: pool ID (pool1… or hex), cold verification key (pool_vk1… or hex), a key/pool-id/pool.json file, or a pool name to look up in the current directory.")
         var pool: PoolOperator? = nil
 

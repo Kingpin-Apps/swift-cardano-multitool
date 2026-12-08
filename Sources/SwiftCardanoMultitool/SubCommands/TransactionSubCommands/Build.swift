@@ -57,6 +57,8 @@ extension TransactionMainCommand {
 
         // MARK: - Required Arguments
 
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .long, parsing: .upToNextOption, help: "Transaction input (TxId#TxIx). Repeat for multiple inputs.")
         var txIn: [String] = []
 

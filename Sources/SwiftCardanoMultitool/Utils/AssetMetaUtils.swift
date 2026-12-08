@@ -328,7 +328,7 @@ struct AssetMetaSigner {
 func loadAssetMetaSigner(skeyPath: FilePath) async throws -> AssetMetaSigner {
     let envelope = try await TextEnvelope.load(from: skeyPath)
 
-    guard let envType = envelope.type, let cborHex = envelope.cborHex else {
+    guard let envType = envelope.type, envelope.cborHex != nil else {
         noora.error(.alert(
             "Invalid signing key envelope at \(pathComponent(skeyPath.string)).",
             takeaways: [
@@ -339,20 +339,11 @@ func loadAssetMetaSigner(skeyPath: FilePath) async throws -> AssetMetaSigner {
         throw ExitCode.failure
     }
 
-    let tmpPath = FilePath(FileManager.default.temporaryDirectory.path)
-        .appending("scm-asset-meta-skey-\(UUID().uuidString).json")
-    let tmpJSON = """
-    {
-        "type": "\(envType)",
-        "description": "\(envelope.description ?? "")",
-        "cborHex": "\(cborHex)"
-    }
-    """
-    try tmpJSON.write(toFile: tmpPath.string, atomically: true, encoding: .utf8)
-    defer { try? FileManager.default.removeItem(atPath: tmpPath.string) }
+    // Build the key from the decrypted envelope in memory; it is never written back to disk.
+    let skeyJSON = try EncryptedKeyUtils.envelopeJSON(envelope)
 
     if envType.contains("Extended") {
-        let key = try PaymentExtendedSigningKey.load(from: tmpPath.string)
+        let key = try PaymentExtendedSigningKey.fromTextEnvelope(skeyJSON)
         return AssetMetaSigner(
             signName:        { try $0.sign(subject: $1, with: key) },
             signDescription: { try $0.sign(subject: $1, with: key) },
@@ -362,7 +353,7 @@ func loadAssetMetaSigner(skeyPath: FilePath) async throws -> AssetMetaSigner {
             signDecimals:    { try $0.sign(subject: $1, with: key) }
         )
     } else {
-        let key = try PaymentSigningKey.load(from: tmpPath.string)
+        let key = try PaymentSigningKey.fromTextEnvelope(skeyJSON)
         return AssetMetaSigner(
             signName:        { try $0.sign(subject: $1, with: key) },
             signDescription: { try $0.sign(subject: $1, with: key) },

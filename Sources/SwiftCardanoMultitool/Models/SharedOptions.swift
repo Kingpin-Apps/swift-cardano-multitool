@@ -21,6 +21,9 @@ struct SharedCertificateOptions: ParsableArguments {
 
 struct SharedTransactionOptions: ParsableArguments {
     // MARK: - TransactionCommandable Arguments
+
+    /// Every command that builds and signs a transaction can sign with encrypted keys.
+    @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
     
     @Option(name: [.short, .long], help: "Destination for rewards. Accepts: bech32 address, file base name, payment key hash, or $adahandle")
     var toAddress: PaymentAddressInfo?
@@ -112,5 +115,55 @@ extension SharedTransactionOptions {
         if let ttlOverride { return ttlOverride }
         let extra = try ttlExtra ?? UInt64(getCardanoConfig(config: config).ttlBuffer)
         return UInt64(tip) &+ extra
+    }
+}
+
+
+/// `--encrypt-password`, for commands that encrypt a signing key or file.
+///
+/// The flag is handed to ``PasswordUtils/getEncryptionPassword(prompt:cleanup:)`` through
+/// `CARDANO_MULTITOOL_ENCRYPT_PASSWORD`, the variable it already reads, so a flag given to a
+/// command also reaches any command that one runs (key rotation runs KES key generation).
+struct SharedEncryptPasswordOptions: ParsableArguments {
+    @Option(
+        name: .customLong("encrypt-password"),
+        help: ArgumentHelp(
+            "Password that encrypts the new signing key(s), skipping the password prompts. Same as \(Environment.encryptPassword.rawValue), which it overrides. Prefer the variable (for example through 'op run'): a flag value is visible in the process list and shell history.",
+            valueName: "password"
+        )
+    )
+    var encryptPassword: String? = nil
+
+    /// ArgumentParser validates option groups while parsing, before `run()`, so the variable is
+    /// in place for every password lookup the command makes.
+    func validate() throws {
+        if let encryptPassword {
+            Environment.set(.encryptPassword, value: encryptPassword)
+        }
+    }
+}
+
+
+/// `--decrypt-password`, for commands that read an encrypted signing key or file.
+///
+/// The flag is handed to ``PasswordUtils/getDecryptionPassword(prompt:)`` through
+/// `CARDANO_MULTITOOL_DECRYPT_PASSWORD`, the variable it already reads, so every encrypted file
+/// the command (or a command it runs) loads is decrypted with it.
+struct SharedDecryptPasswordOptions: ParsableArguments {
+    @Option(
+        name: .customLong("decrypt-password"),
+        help: ArgumentHelp(
+            "Password that decrypts encrypted signing key(s), skipping the password prompt. Same as \(Environment.decryptPassword.rawValue), which it overrides. Prefer the variable (for example through 'op run'): a flag value is visible in the process list and shell history.",
+            valueName: "password"
+        )
+    )
+    var decryptPassword: String? = nil
+
+    /// ArgumentParser validates option groups while parsing, before `run()`, so the variable is
+    /// in place for every password lookup the command makes.
+    func validate() throws {
+        if let decryptPassword {
+            Environment.set(.decryptPassword, value: decryptPassword)
+        }
     }
 }

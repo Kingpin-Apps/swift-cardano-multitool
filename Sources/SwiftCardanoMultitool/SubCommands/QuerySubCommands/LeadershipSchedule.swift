@@ -34,6 +34,8 @@ extension QueryMainCommand {
         
         // MARK: - Options
         
+        @OptionGroup var decryptPasswordOptions: SharedDecryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The pool name. Searches for <poolName>.vrf.skey and <poolName>.pool.id-bech in the current directory.", completion: .fileStems)
         var poolName: String?
         
@@ -282,31 +284,35 @@ extension QueryMainCommand {
                 throw ExitCode.failure
             }
             
-            // Build CLI arguments. Absolutize the VRF signing key path: cardano-cli
-            // runs with its own working directory (cardano.working_dir), so a
-            // relative path (from --vrf-skey or a pool.json vrf_skey) would not be
-            // found relative to the user's cwd.
-            let vrfSkeyArg = FileUtils.absolutePath(resolvedVrfSkey).string
-            let epochFlag = "--\(whichEpoch == .next ? "next" : "current")"
-            let arguments: [String] = [
-                "--genesis", shelleyGenesisFilePath,
-                "--stake-pool-id", resolvedPoolId,
-                "--vrf-signing-key-file", vrfSkeyArg,
-                epochFlag,
-            ]
+            // An encrypted VRF key is decrypted to a private file deleted after the query; plain keys
+            // come back as absolute paths.
+            let result = try await EncryptedKeyUtils.withCLIReadablePath(resolvedVrfSkey) { readableVrfSkey in
+                // Build CLI arguments. Absolutize the VRF signing key path: cardano-cli
+                // runs with its own working directory (cardano.working_dir), so a
+                // relative path (from --vrf-skey or a pool.json vrf_skey) would not be
+                // found relative to the user's cwd.
+                let vrfSkeyArg = readableVrfSkey.string
+                let epochFlag = "--\(whichEpoch == .next ? "next" : "current")"
+                let arguments: [String] = [
+                    "--genesis", shelleyGenesisFilePath,
+                    "--stake-pool-id", resolvedPoolId,
+                    "--vrf-signing-key-file", vrfSkeyArg,
+                    epochFlag,
+                ]
             
-            spacedPrint(
-                "Querying the \(.primary(whichEpoch == .next ? "next" : "current")) epoch leadership schedule for \(.primary(resolvedPoolId))..."
-            )
+                spacedPrint(
+                    "Querying the \(.primary(whichEpoch == .next ? "next" : "current")) epoch leadership schedule for \(.primary(resolvedPoolId))..."
+                )
             
-            // Execute the query
-            let result = try await noora.progressStep(
-                message: "Querying leadership schedule via cardano-cli... This may take several minutes.",
-                successMessage: "Successfully retrieved leadership schedule.",
-                errorMessage: "Failed to retrieve leadership schedule.",
-                showSpinner: true
-            ) { _ in
-                return try await cliContext.cli.query.leadershipSchedule(arguments: arguments)
+                // Execute the query
+                return try await noora.progressStep(
+                    message: "Querying leadership schedule via cardano-cli... This may take several minutes.",
+                    successMessage: "Successfully retrieved leadership schedule.",
+                    errorMessage: "Failed to retrieve leadership schedule.",
+                    showSpinner: true
+                ) { _ in
+                    return try await cliContext.cli.query.leadershipSchedule(arguments: arguments)
+                }
             }
             
             // Parse the result

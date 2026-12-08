@@ -526,15 +526,14 @@ struct TextEnvelopeLoadRawTests {
     @Test("load(from:) decrypts the same file, which is why the commands need loadRaw")
     func loadDecryptsWhereLoadRawDoesNot() async throws {
         try await withTempFile(try await encryptedEnvelope()) { path in
-            setenv("CARDANO_MULTITOOL_DECRYPT_PASSWORD", Self.password, 1)
-            defer { unsetenv("CARDANO_MULTITOOL_DECRYPT_PASSWORD") }
+            try await DecryptPasswordEnvironment.with(Self.password) {
+                let decrypted = try await TextEnvelope.load(from: path)
+                #expect(decrypted.isEncrypted == false)
+                #expect(decrypted.cborHex == Self.plaintextCBOR)
 
-            let decrypted = try await TextEnvelope.load(from: path)
-            #expect(decrypted.isEncrypted == false)
-            #expect(decrypted.cborHex == Self.plaintextCBOR)
-
-            let raw = try TextEnvelope.loadRaw(from: path)
-            #expect(raw.isEncrypted == true)
+                let raw = try TextEnvelope.loadRaw(from: path)
+                #expect(raw.isEncrypted == true)
+            }
         }
     }
 

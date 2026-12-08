@@ -14,6 +14,8 @@ extension GenerateMainCommand {
             abstract: "Generate a payment address only."
         )
         
+        @OptionGroup var encryptPasswordOptions: SharedEncryptPasswordOptions
+
         @Option(name: .shortAndLong, help: "The name of the address. The payment verification key and address will be saved as <name>.payment.vkey and <name>.payment.addr respectively.", completion: .fileStems)
         var addressName: String? = nil
         
@@ -322,12 +324,14 @@ extension GenerateMainCommand {
                         let paymentKeyPair = try PaymentKeyPair.generate()
                         try paymentKeyPair.verificationKey.save(to: paymentVKey.string)
                         
-                        skey = try TextEnvelope.load(
-                            from: try paymentKeyPair.signingKey.toTextEnvelope()!
+                        // Decode the envelope JSON itself: TextEnvelope.load(from:) reads a file path.
+                        skey = try JSONDecoder().decode(
+                            TextEnvelope.self,
+                            from: try paymentKeyPair.signingKey.toTextEnvelope()!.toData
                         )
                 }
                 
-                let password = try await PasswordUtils.getConfirmedPassword(
+                let password = try await PasswordUtils.getEncryptionPassword(
                     prompt: "\(.secondary("Enter a strong Password for the Payment-SKEY (empty to abort)"))",
                     cleanup: [paymentVKey, paymentSKey]
                 )

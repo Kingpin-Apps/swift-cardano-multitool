@@ -115,29 +115,67 @@ public class PasswordUtils {
     public static func getDecryptionPassword(
         prompt: TerminalText
     ) async throws -> (password: String, fromEnvironment: Bool) {
-        guard let envPassword = Environment.get(.decryptPassword) else {
-            let password = try await getSecurePassword(
-                prompt: prompt,
-                allowEmpty: false,
-                validateStrength: true
-            )
-            return (password, false)
+        if let envPassword = try environmentPassword(.decryptPassword) {
+            return (envPassword, true)
+        }
+        let password = try await getSecurePassword(
+            prompt: prompt,
+            allowEmpty: false,
+            validateStrength: true
+        )
+        return (password, false)
+    }
+
+    /// The password used to encrypt a new signing key or file.
+    ///
+    /// When `CARDANO_MULTITOOL_ENCRYPT_PASSWORD` is set (directly, or through a command's
+    /// `--encrypt-password` flag) its value is used and both the password and confirmation
+    /// prompts are skipped; the value must still meet the strength rules. Otherwise the user is
+    /// prompted twice, as before.
+    /// - Parameters:
+    ///   - prompt: The prompt shown when falling back to interactive entry.
+    ///   - cleanup: Files to delete if the password is rejected or the prompt is aborted.
+    /// - Returns: The password.
+    /// - Throws: `ExitCode.validationFailure` if the environment password is not strong enough.
+    public static func getEncryptionPassword(
+        prompt: TerminalText,
+        cleanup: [FilePath]? = nil
+    ) async throws -> String {
+        do {
+            if let envPassword = try environmentPassword(.encryptPassword) {
+                noora.info("Using the password from \(Environment.encryptPassword.rawValue).")
+                return envPassword
+            }
+        } catch {
+            cleanup?.forEach { try? FileUtils.cleanupFile($0) }
+            throw error
+        }
+        return try await getConfirmedPassword(prompt: prompt, cleanup: cleanup)
+    }
+
+    /// The password held in `variable`, or `nil` when it is not set.
+    ///
+    /// A set but weak (or empty) value is an error rather than a reason to prompt, so a script
+    /// never silently falls back to an interactive prompt it cannot answer.
+    static func environmentPassword(_ variable: Environment) throws -> String? {
+        guard let envPassword = Environment.get(variable) else {
+            return nil
         }
 
         guard PasswordUtils(envPassword).isValid else {
             noora.error(
                 .alert(
-                    "This is not a strong password via \(Environment.decryptPassword.rawValue)... abort!",
+                    "This is not a strong password via \(variable.rawValue)... abort!",
                     takeaways: [
                         "Please provide a strong password that meets the criteria.",
-                        "Ensure the password is at least 10 characters long and includes a mix of uppercase letters, lowercase letters, numbers, and special characters.",
+                        "Ensure the password is at least 10 characters long and includes a mix of uppercase letters, lowercase letters, numbers, and special characters (!@#$%^&*()?).",
                     ]
                 )
             )
             throw ExitCode.validationFailure
         }
 
-        return (envPassword, true)
+        return envPassword
     }
 
     public static func getConfirmedPassword(prompt: TerminalText, cleanup: [FilePath]? = nil) async throws-> String {
