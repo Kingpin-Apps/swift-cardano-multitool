@@ -1,3 +1,21 @@
+## 0.23.0 (2026-12-08)
+
+### Note
+
+- Every command that reads an encrypted signing key now takes its password from `--decrypt-password` or `CARDANO_MULTITOOL_DECRYPT_PASSWORD`. This covers all send, asset, governance and certificate commands, `transaction build`/`sign`/`witness`, `sign cip*`, the pool, DRep and committee queries, `gen node-operational-certificate` and `gen key-rotation`. Every command that creates an encrypted key (`protect encrypt` and `gen` with an `enc` method) takes `--encrypt-password` or `CARDANO_MULTITOOL_ENCRYPT_PASSWORD`. Prefer the variables, for example through `op run`: a flag value shows in the process list.
+- A weak or empty password from the flag or variable stops the command instead of prompting. A wrong one fails instead of asking again.
+- With the SwiftCardano backend, encrypted keys are decrypted in memory. cardano-cli needs a file, so it gets the decrypted key in a private temporary folder (0700, file 0600) for that one call; a folder left by a killed scm is deleted on the next run.
+- Pool, DRep and stake-key IDs come from the `.vkey` beside an encrypted `.skey`, so they need no password.
+- `protect encrypt` gains `--yes`.
+- Fixed: generating keys with an `enc` method failed for payment-and-stake-address, payment-address-only, policy, node cold, KES and VRF keys, and DRep keys. `payment-and-stake-address` also left the stake key unencrypted.
+- New `blockfrost_provider` setting (`blockfrost`, `demeter`, `iagon_insight` or `nexus`) and `blockfrost_base_url` for any Blockfrost-compatible server. Blockfrost.io itself closes on 2027-01-31.
+- Picks up swift-cardano-chain 0.18.0, with native Iagon Insight and Nexus contexts, and swift-blockfrost-api 0.4.0.
+
+### Feat
+
+- password flags and env vars for encrypted keys on every command
+- choose a Blockfrost-compatible provider or base URL
+
 ## 0.22.14 (2026-11-18)
 
 ### Fix
