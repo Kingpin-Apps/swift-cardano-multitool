@@ -5,6 +5,7 @@
     "version_scheme": "semver",
     "version": "0.23.2",
     "update_changelog_on_bump": true,
+    "changelog_incremental": true,
     "major_version_zero": true,
     "pre_bump_hooks": [
       "swift package --allow-writing-to-package-directory version-file --create $CZ_PRE_NEW_VERSION"

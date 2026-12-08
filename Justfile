@@ -233,9 +233,9 @@ apt-publish repo_dir="apt-repo" keep="3":
 
 # ── Release management ───────────────────────────────────────────────────────
 
-# Update changelog
+# Add new commits to the changelog. Incremental, so hand-written notes stay.
 changelog:
-	cz ch
+	cz ch --incremental
 
 # Regenerate Version.swift from the current cz.json version
 version-file:
@@ -245,8 +245,10 @@ version-file:
 	echo "Generating Version.swift for v$VERSION..."
 	swift package --allow-writing-to-package-directory version-file --create "$VERSION"
 
-# Bump version according to changelog and regenerate Version.swift
-bump: changelog
+# Bump version, add the new changelog section and regenerate Version.swift.
+# cz bump writes the changelog incrementally; a full `cz ch` first would wipe
+# the hand-written ### Note sections.
+bump:
 	cz bump
 
 # Update the Homebrew tap formula (Kingpin-Apps/homebrew-tap → Formula/scm.rb) to
