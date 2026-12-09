@@ -204,8 +204,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Kingpin-Apps/swift-cardano-chain.git",
       "state" : {
-        "revision" : "00ee2ca6d10146e391132cb3907ef6b4a948a97b",
-        "version" : "0.19.0"
+        "revision" : "0d4b9543668ec7e706d578cc2b2226a7e3b52f17",
+        "version" : "0.19.1"
       }
     },
     {
