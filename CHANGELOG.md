@@ -1,3 +1,15 @@
+## 0.23.3 (2026-12-09)
+
+### Note
+
+- Submitting no longer looks hung under `op run`. `op run` masks secrets by piping the output, which held back the confirmation question; it is now asked on the terminal as a plain `[y/N]` line. Pass `--yes` (`-y` on `transaction submit`) with `--submit` to skip the question. The question title typo "Confim" is gone.
+- Balances of addresses that never had a transaction now show 0 on Blockfrost and Demeter instead of "Failed to retrieve UTXOs".
+
+### Fix
+
+- **deps**: resolve swift-cardano-chain 0.19.1 for unused addresses
+- **submit**: show the confirm prompt under op run and add --yes
+
 ## 0.23.2 (2026-12-08)
 
 ### Fix
