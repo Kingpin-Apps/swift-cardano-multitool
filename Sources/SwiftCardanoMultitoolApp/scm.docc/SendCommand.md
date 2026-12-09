@@ -49,6 +49,7 @@ scm send ada \
 | `--ttl-extra` / `--ttl-override` / `--no-ttl` | Time to live: chain tip + extra slots (default: the configured `ttl_buffer`), an absolute slot, or no expiry. The wizard asks for this. |
 | `--no-sign` | Build without signing, e.g. when the keys are offline. The unsigned transaction is kept for `scm transaction sign`. |
 | `--submit` | Broadcast the signed transaction to the chain. |
+| `--yes` | With `--submit`, submit without asking for confirmation. |
 
 Native assets at the source are not affected — only ADA is sent. Change (remaining ADA and any assets) is returned to the source address.
 
@@ -80,6 +81,7 @@ scm send lovelaces \
 | `--ttl-extra` / `--ttl-override` / `--no-ttl` | Time to live: chain tip + extra slots (default: the configured `ttl_buffer`), an absolute slot, or no expiry. The wizard asks for this. |
 | `--no-sign` | Build without signing, e.g. when the keys are offline. The unsigned transaction is kept for `scm transaction sign`. |
 | `--submit` | Broadcast the signed transaction to the chain. |
+| `--yes` | With `--submit`, submit without asking for confirmation. |
 
 Native assets at the source are not affected — only lovelace is sent. Change (remaining lovelace and any assets) is returned to the source address.
 

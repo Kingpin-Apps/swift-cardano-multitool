@@ -59,6 +59,9 @@ extension TransactionMainCommand {
         @Flag(help: "Assemble the transaction with the witnesses and submit it to the blockchain")
         var submit = false
 
+        @Flag(name: .long, help: "With --submit, submit without asking for confirmation.")
+        var yes = false
+
         /// A path relative to the current directory when it is inside it, for shorter output.
         static func displayPath(_ path: FilePath, cwd: FilePath) -> String {
             let prefix = cwd.string.hasSuffix("/") ? cwd.string : cwd.string + "/"
@@ -379,7 +382,7 @@ extension TransactionMainCommand {
                 await TransactionMainCommand.Assemble.main([
                     "--tx-file", try await effectiveTxFile.string,
                     "--submit"
-                ] + (useCardanoCLI ? ["--use-cardano-cli"] : []) + witnessArgs)
+                ] + (useCardanoCLI ? ["--use-cardano-cli"] : []) + (yes ? ["--yes"] : []) + witnessArgs)
             } else if save {
                 let witnessArgs = witnessFiles.map { "--witness-file \(Self.displayPath($0, cwd: cwd))" }.joined(separator: " ")
                 noora.info(.alert(

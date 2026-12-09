@@ -70,6 +70,9 @@ struct SharedTransactionOptions: ParsableArguments {
     @Flag(help: "Submit the transaction to the blockchain (requires signing)")
     var submit = false
 
+    @Flag(name: .long, help: "With --submit, submit without asking for confirmation.")
+    var yes = false
+
     // MARK: - Time To Live
 
     @Option(name: .long, help: "Extra slots added to the chain tip when computing the TTL (invalid-hereafter). Defaults to the configured ttl_buffer.")

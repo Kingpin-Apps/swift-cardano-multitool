@@ -27,6 +27,9 @@ extension TransactionMainCommand {
         
         @Option(name: .long, help: "Raw CBOR hex string of the transaction.")
         var cborHex: String?
+
+        @Flag(name: [.customShort("y"), .long], help: "Submit without asking for confirmation.")
+        var yes = false
         
         // MARK: - Wizard
         
@@ -65,10 +68,9 @@ extension TransactionMainCommand {
             // Non-interactive callers reach this point only by explicitly asking
             // to submit (e.g. a txFile + the submit flow), so proceed without a
             // prompt that would otherwise abort the process.
-            let confirm = !isInteractiveSession() || noora.yesOrNoChoicePrompt(
-                title: "Confim Submission",
-                question: "Does this look good for you, continue?",
-                defaultAnswer: false,
+            let confirm = confirmSubmission(
+                skip: yes,
+                question: "Submit this transaction to the network?",
                 description: "Please confirm if you would like to submit the transaction to the network."
             )
             

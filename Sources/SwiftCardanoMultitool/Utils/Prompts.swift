@@ -679,3 +679,39 @@ func promptFilePath(
 ) throws -> FilePath {
     try filePathPrompt(title: title, question: question, fileMatches: matching)
 }
+
+/// Ask whether to submit a transaction to the network.
+///
+/// Returns `true` without asking when `skip` is set (`--yes`) or the session is
+/// not interactive. When standard output is not a terminal, for example under
+/// `op run`, which pipes output through its secret masker, a Noora prompt is held
+/// back and the command looks hung. The question is then written straight to the
+/// terminal and answered with a typed line.
+/// - Parameters:
+///   - skip: `true` when the caller passed `--yes`.
+///   - question: The question to show.
+///   - description: More detail, shown under the question in the Noora prompt.
+/// - Returns: `true` to submit.
+func confirmSubmission(skip: Bool, question: String, description: String) -> Bool {
+    if skip || !isInteractiveSession() { return true }
+
+    if isatty(FileHandle.standardOutput.fileDescriptor) != 0 {
+        return noora.yesOrNoChoicePrompt(
+            title: "Confirm Submission",
+            question: TerminalText(stringLiteral: question),
+            defaultAnswer: false,
+            description: TerminalText(stringLiteral: description)
+        )
+    }
+
+    fflush(nil)
+    let terminal = FileHandle(forWritingAtPath: "/dev/tty") ?? FileHandle.standardError
+    terminal.write(Data("\(question) [y/N] (pass --yes to skip this question) ".utf8))
+    return isYesAnswer(readLine())
+}
+
+/// Whether a typed answer means yes. Only `y` and `yes`, in any case, count.
+func isYesAnswer(_ answer: String?) -> Bool {
+    guard let answer else { return false }
+    return ["y", "yes"].contains(answer.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+}

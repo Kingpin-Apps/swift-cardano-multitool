@@ -634,6 +634,7 @@ extension TransactionSendable {
         if transactionOptions.useCardanoCLI { args.append("--use-cardano-cli") }
         if transactionOptions.save          { args.append("--save") }
         if transactionOptions.submit        { args.append("--submit") }
+        if transactionOptions.yes           { args.append("--yes") }
 
         let signingKeysArgs = try signingKeys().flatMap { ["--signing-keys", $0] }
         await TransactionMainCommand.Sign.main([

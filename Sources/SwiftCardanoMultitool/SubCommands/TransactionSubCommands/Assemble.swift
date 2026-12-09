@@ -52,6 +52,9 @@ extension TransactionMainCommand {
         
         @Flag(help: "Submit the transaction to the blockchain")
         var submit = false
+
+        @Flag(name: .long, help: "With --submit, submit without asking for confirmation.")
+        var yes = false
         
         // MARK: - Wizard
         
@@ -221,7 +224,7 @@ extension TransactionMainCommand {
             if submit {
                 await TransactionMainCommand.Submit.main([
                     "--tx-file", outFile.string
-                ])
+                ] + (yes ? ["--yes"] : []))
             } else {
                 noora.info(.alert(
                     "Transaction not submitted. You can submit it later using the saved transaction file or cbor-encoded data."

@@ -179,6 +179,9 @@ extension TransactionMainCommand {
         @Flag(help: "Sign and submit the transaction after building.")
         var submit = false
 
+        @Flag(name: .long, help: "With --submit, submit without asking for confirmation.")
+        var yes = false
+
         // MARK: - Validation
 
         mutating func validate() throws {
@@ -860,7 +863,7 @@ extension TransactionMainCommand {
             if sign || submit {
                 await TransactionMainCommand.Sign.main([
                     "--tx-file", resolvedOutFile.string
-                ] + (submit ? ["--submit"] : []))
+                ] + (submit ? ["--submit"] : []) + (submit && yes ? ["--yes"] : []))
             } else if !save {
                 try? FileManager.default.removeItem(atPath: resolvedOutFile.string)
             }
