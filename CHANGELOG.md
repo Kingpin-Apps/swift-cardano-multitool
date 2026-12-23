@@ -1,3 +1,16 @@
+## 0.23.4 (2026-12-23)
+
+### Note
+
+- Koios: addresses with more than 1,000 UTxOs are now read in full, and the stake pool list works again.
+- Demeter: transaction evaluation works, and addresses holding many reference scripts no longer fail. The same addresses read faster on Blockfrost and Iagon Insight.
+- Iagon Insight: looking up a single UTxO now keeps its reference script.
+- cardano-cli: UTxOs carrying native or Plutus V3 reference scripts can be read.
+
+### Fix
+
+- **deps**: require swift-cardano-chain 0.19.3 and swift-cardano-wallet 2.1.1
+
 ## 0.23.3 (2026-12-09)
 
 ### Note
