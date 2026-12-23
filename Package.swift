@@ -28,7 +28,7 @@ let package = Package(
         .package(url: "https://github.com/Kingpin-Apps/swift-cbor-codable.git", .upToNextMinor(from: "0.6.0")),
         .package(
             url: "https://github.com/Kingpin-Apps/swift-cardano-chain.git",
-            from: "0.19.0",
+            from: "0.19.3",
             // cardano-cli & node-socket backends are trait-gated as of 0.7.0
             traits: [.defaults, "CLIBackends"]
         ),
@@ -39,7 +39,7 @@ let package = Package(
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-txbuilder.git", from: "2.0.6"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-txvalidator.git", from: "0.6.5"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-signer.git", from: "0.2.3"),
-        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-utils.git", from: "0.5.12"),
+        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-utils.git", from: "0.5.13"),
         .package(url: "https://github.com/Kingpin-Apps/swift-koios.git", from: "0.3.0"),
         .package(url: "https://github.com/Kingpin-Apps/swift-utxorpc.git", from: "0.1.0"),
         // Test-only: a loopback gRPC server standing in for a UTxO RPC server.
