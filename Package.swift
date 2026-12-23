@@ -45,7 +45,7 @@ let package = Package(
         // Test-only: a loopback gRPC server standing in for a UTxO RPC server.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
         .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.12.0"),
-        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-wallet.git", from: "2.0.10"),
+        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-wallet.git", from: "2.1.1"),
         .package(url: "https://github.com/Kingpin-Apps/swift-handles-api.git", from: "0.1.1"),
         .package(url: "https://github.com/Kingpin-Apps/swift-gnupg.git", from: "0.1.6"),
         .package(url: "https://github.com/Kingpin-Apps/swift-nacl.git", .upToNextMinor(from: "2.0.0")),
