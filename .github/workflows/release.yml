@@ -15,9 +15,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Gate publishing on a green build + test of the exact tagged commit. The
-  # Swift workflow only runs on branch/PR pushes, not tags, so we re-run the
-  # suite here rather than assuming `main` was green when the tag was cut.
+  # Gate publishing on a green build + test of the exact tagged commit. This is
+  # the only test run a release commit gets: the Swift workflow skips `bump:`
+  # commits and doesn't run on tags.
   # It runs alongside the builds; only the publish job waits for it.
   test:
     name: Build & test

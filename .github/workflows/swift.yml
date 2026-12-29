@@ -19,6 +19,9 @@ jobs:
 
   macos:
     name: Test on macOS
+    # A release commit is pushed with its tag, and the Release workflow tests that
+    # same commit before publishing, so don't take a second macOS runner for it.
+    if: "github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'bump: version ')"
     # Same runner as the Release workflow's test job, which restores this cache.
     runs-on: macos-15
     # Without this a wedged test process runs to the 6h default before anyone notices.
