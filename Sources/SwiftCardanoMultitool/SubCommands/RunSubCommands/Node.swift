@@ -24,15 +24,7 @@ extension RunMainCommand {
             
             let config = try await MultitoolConfig.load()
             
-            guard let cardanoConfig = config.cardano else {
-                noora.error(.alert(
-                    "Cardano configuration missing: \(config)",
-                    takeaways: [
-                        "Please ensure that your config file contains a 'cardano' section with the necessary configuration for running the node."
-                    ]
-                ))
-                throw ExitCode.failure
-            }
+            let cardanoConfig = try getCardanoConfig(config: config)
             
             if let _ = cardanoConfig.container,
                useDefaultEntrypoint == nil {
