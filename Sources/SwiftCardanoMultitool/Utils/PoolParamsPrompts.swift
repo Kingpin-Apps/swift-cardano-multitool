@@ -108,7 +108,7 @@ func editPoolParams(
                     description: "Currently \(PoolParamsFormat.ada(draft.pledge)). Defaults to ADA.",
                     defaultValue: adaDefault(draft.pledge),
                     collapseOnAnswer: true,
-                    validationRules: [AdaValidationRule(defaultUnit: .ada, error: "Pledge must be a non-negative ADA amount.")]
+                    validationRules: [AdaValidationRule(defaultUnit: .ada, error: "Pledge must be a non-negative ADA amount. Use a point for decimals.")]
                 )
                 draft.pledge = adaFormatter.toLovelace(input) ?? draft.pledge
 
@@ -139,7 +139,7 @@ func editPoolParams(
                     )
                     margin = PoolParamsFormat.parseMargin(input)
                     if margin == nil {
-                        noora.warning(.alert("Margin must be a number between 0 and 1, a percentage, or a fraction."))
+                        noora.warning(.alert("Margin must be a number between 0 and 1, a percentage, or a fraction. Use a point for decimals."))
                     }
                 }
                 draft.margin = margin!

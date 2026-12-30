@@ -33,6 +33,15 @@ extension TransactionSendable {
             }
         }
         
+        // A passphrase without encryption would leave the message readable on chain.
+        guard !transactionOptions.passphrase.isEmpty else {
+            throw ValidationError("--passphrase must not be empty.")
+        }
+        if transactionOptions.passphrase != TransactionMessage.publicPassphrase,
+           transactionOptions.encryption != .basic {
+            throw ValidationError("--passphrase needs --encryption basic. Without it the message is not encrypted.")
+        }
+
         // Validate metadata files exist
         for jsonPath in transactionOptions.metadataJson {
             guard FileManager.default.fileExists(atPath: jsonPath.string) else {
@@ -176,7 +185,7 @@ extension TransactionSendable {
                         title: "Custom Passphrase",
                         question: "Use a custom passphrase?",
                         defaultAnswer: false,
-                        description: "Default passphrase is 'cardano'"
+                        description: "The default passphrase 'cardano' is public: anyone can read the message."
                     )
                     
                     if customPassphrase {
@@ -673,19 +682,41 @@ extension TransactionSendable {
             txBuilder.witnessOverride = witnessOverride
         }
         
+        if transactionOptions.submit {
+            try requireSubmissionCanBeConfirmed(yes: transactionOptions.yes)
+        }
+        if transactionOptions.useCardanoCLI, txBuilder.mint != nil {
+            throw ValidationError("Minting and burning are not supported with --use-cardano-cli. Remove that flag to use SwiftCardano.")
+        }
+
+        var addresses = txBuilder.outputs.map { (label: "output address", address: $0.address) }
+        for (label, address) in [
+            ("fee payment address", feePaymentAddress.info.address),
+            ("destination address", transactionOptions.toAddress?.info.address),
+            ("change address", changeAddressOverride)
+        ] {
+            if let address { addresses.append((label, address)) }
+        }
+        for account in txBuilder.withdrawals?.data.keys ?? [] {
+            addresses.append(("reward account", try Address(from: .bytes(account))))
+        }
+        try await requireSameNetwork(config: config, context: txBuilder.context, addresses: addresses)
+
         let metadataFile = FilePath(
             FileManager
                 .default
                 .temporaryDirectory
-                .appendingPathComponent("\(feePaymentAddress.info.name!).transactionMessage")
+                .appendingPathComponent("\(UUID().uuidString).transactionMessage")
                 .appendingPathExtension("json" )
                 .path
         )
+        defer { try? FileManager.default.removeItem(atPath: metadataFile.string) }
         
         let auxilliaryData = try TransactionMessage
             .buildAuxiliaryData(
                 messages: transactionOptions.messages,
                 encryption: transactionOptions.encryption ?? .none,
+                passphrase: transactionOptions.passphrase,
                 metadataJson: transactionOptions.metadataJson,
                 metadataCbor: transactionOptions.metadataCbor
             )
@@ -742,25 +773,17 @@ extension TransactionSendable {
                 for message in transactionOptions.messages {
                     print(noora.format("• \(.primary("\(message)"))"))
                 }
-                spacedPrint(
-                    "Encrypted Transaction-Message mode \(.primary("\(transactionOptions.encryption!.rawValue)")) with Passphrase \(.accent("\(transactionOptions.passphrase)"))"
-                )
+                if transactionOptions.passphrase == TransactionMessage.publicPassphrase {
+                    noora.warning(.alert(
+                        "The message is encrypted with the public default passphrase: anyone can read it.",
+                        takeaway: "Pass --passphrase to keep it private."
+                    ))
+                } else {
+                    spacedPrint(
+                        "Encrypted Transaction-Message mode \(.primary("\(transactionOptions.encryption!.rawValue)")) with the given passphrase."
+                    )
+                }
             }
-            if auxilliaryData != nil {
-                spacedPrint(
-                    "Include Transaction-Message-Metadata-File: \(pathComponent(metadataFile.string))"
-                )
-            }
-        }
-        
-        var assetsOutString = ""
-        var assetsOut: MultiAsset = MultiAsset([:])
-        
-        for utxo in utxosToUse {
-            assetsOutString += utxo.output.amount.multiAsset.toAssetsOutString()
-            assetsOut.data.merge(
-                utxo.output.amount.multiAsset.data
-            ) { (current, _) in current }
         }
         
         let minOutUtxo = try await Utils.minLovelacePostAlonzo(
@@ -784,7 +807,6 @@ extension TransactionSendable {
                 transactionOutputs: txBuilder.outputs,
                 ttl: ttl.map { SlotNumber($0) },
                 protocolParamsFile: protocolParamsFile,
-                assetsOutString: assetsOutString,
                 txRawFile: txRawFile,
                 txFile: txFile,
                 minOutUtxo: minOutUtxo,
@@ -826,7 +848,6 @@ extension TransactionSendable {
         transactionOutputs: [TransactionOutput],
         ttl: SlotNumber?,
         protocolParamsFile: FilePath,
-        assetsOutString: String,
         txRawFile: FilePath,
         txFile: FilePath,
         minOutUtxo: UInt64,

@@ -31,6 +31,7 @@ extension WorkOfflineMainCommand {
         
         mutating func run() async throws {
             let config = try await MultitoolConfig.load()
+            _ = try getCardanoConfig(config: config)
             
             if (outFile == nil) {
                 if let offlineFile = config.offlineFile {
@@ -64,7 +65,7 @@ extension WorkOfflineMainCommand {
                 protocolParameters: protocolParameters,
                 genesisParameters: context.genesisParameters(),
                 era: context.era(),
-                network: config.cardano?.network ?? .preview
+                network: getCardanoConfig(config: config).network
             )
 
             var offlineTransfer = try OfflineTransfer.new(at: outFile)

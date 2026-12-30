@@ -173,19 +173,18 @@ enum PoolParamsFormat {
         }
 
         let isPercent = trimmed.hasSuffix("%")
-        let numberString = isPercent ? String(trimmed.dropLast()) : trimmed
-        guard var value = Decimal(string: numberString, locale: Locale(identifier: "en_US_POSIX")),
-              !numberString.isEmpty else { return nil }
+        let numberString = (isPercent ? String(trimmed.dropLast()) : trimmed).trimmingCharacters(in: .whitespaces)
+        guard var value = StrictDecimal.parse(numberString) else { return nil }
         if isPercent { value /= 100 }
         guard value >= 0, value <= 1 else { return nil }
 
         var denominator: UInt64 = 1
         var scaled = value
-        while scaled != Decimal(NSDecimalNumber(decimal: scaled).uint64Value), denominator < 1_000_000_000_000_000 {
+        while StrictDecimal.exactUInt64(scaled) == nil, denominator < 1_000_000_000_000_000 {
             scaled *= 10
             denominator *= 10
         }
-        let numerator = NSDecimalNumber(decimal: scaled).uint64Value
+        guard let numerator = StrictDecimal.exactUInt64(scaled) else { return nil }
         func gcd(_ a: UInt64, _ b: UInt64) -> UInt64 { b == 0 ? a : gcd(b, a % b) }
         let divisor = max(gcd(numerator, denominator), 1)
         return UnitInterval(numerator: numerator / divisor, denominator: denominator / divisor)
@@ -256,6 +255,12 @@ func fetchOnChainPoolParams(
             try await context.stakePoolInfo(poolId: poolId)
         }
     }
+    let returned = PoolOperator(poolKeyHash: info.poolParams.poolOperator)
+    guard returned.poolKeyHash.payload == poolOperator.poolKeyHash.payload else {
+        throw SwiftCardanoMultitoolError.valueError(
+            "\(context.name) answered with pool \((try? returned.toBech32()) ?? "unknown") instead of \(poolId)."
+        )
+    }
 
     var draft = PoolParamsDraft(params: info.poolParams)
     if draft.metadataName == nil, draft.metadataTicker == nil,
@@ -277,6 +282,42 @@ func fetchOnChainPoolParams(
         }
     }
     return (info, draft)
+}
+
+/// The registered values that decide who gets the rewards and who controls the pool, and
+/// that nothing on this machine confirms: no local key file has them.
+/// - Parameters:
+///   - draft: The parameters to register.
+///   - original: The provider's answer. A value that differs from it was entered by the user.
+func unconfirmedProviderValues(
+    in draft: PoolParamsDraft,
+    original: PoolParamsDraft,
+    keys: PoolKeyFileMatcher
+) -> [(field: UnconfirmedPoolField, text: String)] {
+    func isLocal(_ hash: VerificationKeyHash) -> Bool {
+        keys.stakeVkey(for: hash) != nil || keys.stakeSkey(for: hash) != nil
+    }
+    var values: [(field: UnconfirmedPoolField, text: String)] = []
+    if draft.rewardAccount.payload == original.rewardAccount.payload,
+       draft.rewardStakeKeyHash.map(isLocal) != true {
+        let address = try? Address(from: .bytes(draft.rewardAccount.payload)).toBech32()
+        values.append((.rewardAccount, "Reward account: \(address ?? draft.rewardAccount.payload.toHex)"))
+    }
+    let registered = Set(original.owners.map(\.payload))
+    for owner in draft.owners where registered.contains(owner.payload) && !isLocal(owner) {
+        values.append((.owner(owner.payload), "Owner: \(owner.payload.toHex)"))
+    }
+    if draft.vrfKeyHash.payload == original.vrfKeyHash.payload, keys.vrfVkey(for: draft.vrfKeyHash) == nil {
+        values.append((.vrfKey, "VRF key hash: \(draft.vrfKeyHash.payload.toHex)"))
+    }
+    return values
+}
+
+/// A pool parameter that only the provider vouches for.
+enum UnconfirmedPoolField: Equatable {
+    case rewardAccount
+    case owner(Data)
+    case vrfKey
 }
 
 /// Blake2b-256 hash of a metadata file's exact bytes, as registered on-chain.

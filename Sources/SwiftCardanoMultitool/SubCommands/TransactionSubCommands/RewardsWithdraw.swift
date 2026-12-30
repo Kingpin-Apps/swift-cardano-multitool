@@ -203,16 +203,6 @@ extension TransactionMainCommand {
                 config: config
             )
             
-            var assetsOutString = ""
-            var assetsOut: MultiAsset = MultiAsset([:])
-            
-            for utxo in utxos {
-                assetsOutString += utxo.output.amount.multiAsset.toAssetsOutString()
-                assetsOut.data.merge(
-                    utxo.output.amount.multiAsset.data
-                ) { (current, _) in current }
-            }
-            
             var withdrawals = Withdrawals([:])
             for rewards in stakeAddress.info.stakeAddressInfo {
                 withdrawals

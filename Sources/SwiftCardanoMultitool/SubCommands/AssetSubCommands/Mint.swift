@@ -24,7 +24,9 @@ extension AssetMainCommand {
             Loads <policyName>.policy.{id,script,vkey,skey|hwsfile}, builds a balanced
             transaction that mints <amount> tokens of <policyId>.<assetName> back to the
             fee payment address, signs with both the payment and policy keys, and
-            (with --submit) submits to the configured network. On success the
+            (with --submit) submits to the configured network. --to-address is not
+            supported: move the tokens afterwards with 'scm send assets'. After a
+            submission the
             <policyName>.<assetDisplay>.asset sidecar is created or its sequence number
             bumped with a "minted N tokens" audit entry.
             """

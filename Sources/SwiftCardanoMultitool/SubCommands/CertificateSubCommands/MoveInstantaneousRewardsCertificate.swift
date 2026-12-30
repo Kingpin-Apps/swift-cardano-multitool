@@ -121,7 +121,7 @@ extension CertificateMainCommand {
                     collapseOnAnswer: true,
                     validationRules: [
                         NonEmptyValidationRule(error: "Amount cannot be empty."),
-                        AdaValidationRule(defaultUnit: .ada, error: "Invalid amount.")
+                        AdaValidationRule(defaultUnit: .ada, error: "Invalid amount. Use a point for decimals.")
                     ]
                 ).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let amount = adaFormatter.toLovelace(amountStr) else {
@@ -149,7 +149,7 @@ extension CertificateMainCommand {
                         collapseOnAnswer: true,
                         validationRules: [
                             NonEmptyValidationRule(error: "Reward cannot be empty."),
-                            AdaValidationRule(defaultUnit: .ada, error: "Invalid reward amount.")
+                            AdaValidationRule(defaultUnit: .ada, error: "Invalid reward amount. Use a point for decimals.")
                         ]
                     ).trimmingCharacters(in: .whitespacesAndNewlines)
 

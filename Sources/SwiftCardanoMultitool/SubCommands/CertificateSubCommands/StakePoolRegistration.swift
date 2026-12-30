@@ -39,7 +39,10 @@ extension CertificateMainCommand {
             --reward-account, --vrf-vkey and --metadata-url. Relays and owners 
             given as flags replace the registered lists. Key files in the 
             current directory are matched to the registered hashes, and the 
-            updated parameters can be saved to a pool.json.
+            updated parameters can be saved to a pool.json. A registered reward 
+            account, owner or VRF key that matches no key file and no option is 
+            only the provider's word: it is shown as a warning, and without a 
+            terminal --accept-provider-values is needed to use it.
             """,
             aliases: ["pool-reg"]
         )
@@ -96,6 +99,9 @@ extension CertificateMainCommand {
 
         @Option(name: .customLong("owner-signing-key"), help: "Owner stake signing key (.skey) for the transaction, repeatable, when not using a pool.json.")
         var ownerSigningKeys: [FilePath] = []
+
+        @Flag(name: .long, help: "Accept the registered reward account, owners and VRF key from the provider although no local key file or option confirms them. Required for that without a terminal. Requires --pool-operator.")
+        var acceptProviderValues = false
         
         // MARK: - CertificateCommandable Arguments
         
@@ -162,15 +168,18 @@ extension CertificateMainCommand {
             if poolOperator == nil && (hasParamEditFlags || metadataHash != nil || metadataFile != nil) {
                 throw ValidationError("--pledge, --cost, --margin, --relay, --owner, --reward-account, --vrf-vkey and --metadata-* edit a registered pool and require --pool-operator. With a pool.json, edit the file instead.")
             }
+            if poolOperator == nil && acceptProviderValues {
+                throw ValidationError("--accept-provider-values requires --pool-operator.")
+            }
             let ada = AdaFormatter(defaultUnit: .ada)
             if let pledge, ada.toLovelace(pledge) == nil {
-                throw ValidationError("Invalid --pledge '\(pledge)'. Use an ADA amount like 100K or 1.5M, or lovelace like 100000000000 lovelace.")
+                throw ValidationError("Invalid --pledge '\(pledge)'. Use an ADA amount like 100K or 1.5M, or lovelace like 100000000000 lovelace. \(StrictDecimal.hint)")
             }
             if let cost, ada.toLovelace(cost) == nil {
-                throw ValidationError("Invalid --cost '\(cost)'. Use an ADA amount like 340, or lovelace like 340000000 lovelace.")
+                throw ValidationError("Invalid --cost '\(cost)'. Use an ADA amount like 340, or lovelace like 340000000 lovelace. \(StrictDecimal.hint)")
             }
             if let margin, PoolParamsFormat.parseMargin(margin) == nil {
-                throw ValidationError("Invalid --margin '\(margin)'. Use a number between 0 and 1 (0.015), a percentage (1.5%), or a fraction (3/200).")
+                throw ValidationError("Invalid --margin '\(margin)'. Use a number between 0 and 1 (0.015), a percentage (1.5%), or a fraction (3/200). Use a point for decimals.")
             }
             if (metadataHash != nil || metadataFile != nil) && metadataUrl == nil {
                 throw ValidationError("--metadata-hash and --metadata-file require --metadata-url.")
@@ -717,6 +726,15 @@ extension CertificateMainCommand {
               Margin:      \(.primary(String(format: "%.2f%%", (pool.margin ?? 0) * 100)))
             """)
 
+            // Who gets the rewards and who controls the pool
+            let summary = try pool.toPoolParams(network: getCardanoConfig(config: config).network.networkId)
+            let rewardAddress = try? Address(from: .bytes(summary.rewardAccount.payload)).toBech32()
+            print("  Rewards to:  \(rewardAddress ?? summary.rewardAccount.payload.toHex)")
+            for owner in summary.poolOwners.asArray {
+                print("  Owner key:   \(owner.payload.toHex)")
+            }
+            print("  VRF key:     \(summary.vrfKeyHash.payload.toHex)")
+
             // Determine output certificate file path
             if certificateOptions.outFile == nil {
                 certificateOptions.outFile = FileUtils.absolutePath("\(poolName)-\(timestamp).pool-reg.cert")
@@ -809,7 +827,7 @@ extension CertificateMainCommand {
                     // Use SwiftCardanoCore PoolRegistration
                     // metadataHash must be set on pool before calling toPoolParams
                     let updatedPoolParams = try pool.toPoolParams(
-                        network: config.cardano?.network.networkId ?? .mainnet
+                        network: getCardanoConfig(config: config).network.networkId
                     )
                     let regCert = try SwiftCardanoCore.PoolRegistration(poolParams: updatedPoolParams)
                     try regCert.save(to: outFile.string)
@@ -923,7 +941,7 @@ extension CertificateMainCommand {
                     // Each pool owner must witness the registration with their stake
                     // signing key — otherwise the ledger rejects the tx with
                     // MissingVKeyWitnessesUTXOW for the owner's key hash.
-                    let registeredParams = try pool.toPoolParams(network: config.cardano?.network.networkId ?? .mainnet)
+                    let registeredParams = try pool.toPoolParams(network: getCardanoConfig(config: config).network.networkId)
                     let ownerHashes = registeredParams.poolOwners.asArray
                     for (index, owner) in pool.owners.enumerated() {
                         let ownerLabel = owner.name ?? owner.stakeKeyHash ?? "#\(index + 1)"
@@ -1140,19 +1158,19 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
         // A flag that does not parse is an error, not a value left unchanged.
         if let pledge {
             guard let lovelace = ada.toLovelace(pledge) else {
-                throw SwiftCardanoMultitoolError.valueError("Invalid pledge '\(pledge)'.")
+                throw SwiftCardanoMultitoolError.valueError("Invalid pledge '\(pledge)'. \(StrictDecimal.hint)")
             }
             draft.pledge = lovelace
         }
         if let cost {
             guard let lovelace = ada.toLovelace(cost) else {
-                throw SwiftCardanoMultitoolError.valueError("Invalid cost '\(cost)'.")
+                throw SwiftCardanoMultitoolError.valueError("Invalid cost '\(cost)'. \(StrictDecimal.hint)")
             }
             draft.cost = lovelace
         }
         if let margin {
             guard let interval = PoolParamsFormat.parseMargin(margin) else {
-                throw SwiftCardanoMultitoolError.valueError("Invalid margin '\(margin)'.")
+                throw SwiftCardanoMultitoolError.valueError("Invalid margin '\(margin)'. \(StrictDecimal.hint)")
             }
             draft.margin = interval
         }
@@ -1186,6 +1204,17 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
         return hasParamEditFlags
     }
 
+    /// Whether an option names the value of `field`, or the key that belongs to it.
+    private func isGivenByOption(_ field: UnconfirmedPoolField) -> Bool {
+        switch field {
+            case .rewardAccount: rewardAccount != nil
+            case .vrfKey: vrfVkey != nil
+            case .owner(let hash):
+                !owners.isEmpty
+                    || ownerSigningKeys.contains { PoolKeyFileMatcher.stakeKeyHash(ofSkeyFile: $0)?.payload == hash }
+        }
+    }
+
     /// Prompt for a signing key file, suggesting files with the given suffixes.
     private func promptSigningKeyFile(title: String, question: String, suffixes: [String]) throws -> FilePath {
         try filePathPrompt(
@@ -1204,7 +1233,7 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
         let context = try await getContext(config: config)
         try await printContextInfo(config: config, context: context)
 
-        let network = config.cardano?.network.networkId ?? .mainnet
+        let network = cardanoConfig.network.networkId
         let cwd = FilePath(FileManager.default.currentDirectoryPath)
         let timestamp = DateUtils.getCurrentTimestamp()
         let interactive = isInteractiveSession()
@@ -1305,11 +1334,35 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
             spacedPrint("No parameters changed; the certificate re-registers the pool with its current parameters.")
         }
 
+        if let reward = try? Address(from: .bytes(draft.rewardAccount.payload)), reward.network != network {
+            noora.error(.alert(
+                "The reward account \((try? reward.toBech32()) ?? "") is not on the configured network \(cardanoConfig.network.description).",
+                takeaways: ["Correct it with --reward-account, or correct the network in the configuration."]
+            ))
+            throw ExitCode.validationFailure
+        }
+
+        let unconfirmed = unconfirmedProviderValues(in: draft, original: original, keys: keys)
+            .filter { !isGivenByOption($0.field) }
+        if !unconfirmed.isEmpty {
+            noora.warning(.alert(
+                "These values come only from \(context.name). No local key file or option confirms them:\n\(unconfirmed.map { "  \($0.text)" }.joined(separator: "\n"))",
+                takeaway: "A wrong reward account sends the pool's rewards to somebody else. Compare them with your own records, or pass --reward-account, --owner and --vrf-vkey."
+            ))
+            guard interactive || acceptProviderValues else {
+                noora.error(.alert(
+                    "Nothing was created, because these values are not confirmed.",
+                    takeaways: ["Pass --reward-account, --owner and --vrf-vkey, or --accept-provider-values to use the provider's values."]
+                ))
+                throw ExitCode.validationFailure
+            }
+        }
+
         if interactive {
             let proceed = noora.yesOrNoChoicePrompt(
                 title: "Create Certificate",
                 question: "Create the registration certificate with these parameters?",
-                defaultAnswer: true
+                defaultAnswer: unconfirmed.isEmpty || acceptProviderValues
             )
             guard proceed else { throw ExitCode.success }
         }

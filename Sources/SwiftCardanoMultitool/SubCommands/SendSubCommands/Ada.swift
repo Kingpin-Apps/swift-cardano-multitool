@@ -56,7 +56,7 @@ extension SendMainCommand {
                 let lowered = amount.lowercased()
                 if lowered != "min" {
                     guard let parsed = AdaFormatter(defaultUnit: .ada).toLovelace(amount), parsed > 0 else {
-                        throw ValidationError("Amount must be 'min' or a positive ADA amount, got '\(amount)'.")
+                        throw ValidationError("Amount must be 'min' or a positive ADA amount, got '\(amount)'. \(StrictDecimal.hint)")
                     }
                 }
             }

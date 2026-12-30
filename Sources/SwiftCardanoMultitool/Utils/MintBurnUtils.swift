@@ -408,9 +408,11 @@ extension TransactionSendable {
         }
 
         // Tokens are minted/burned at the fee payment address — destination = source.
-        if transactionOptions.toAddress == nil {
-            transactionOptions.toAddress = feePaymentAddress
+        if let toAddress = transactionOptions.toAddress,
+           toAddress.info.address != feePaymentAddress.info.address {
+            throw ValidationError("--to-address is not supported here: tokens are \(inputs.action.pastTense) at the fee payment address. Remove it, and move tokens with 'scm send assets'.")
         }
+        transactionOptions.toAddress = feePaymentAddress
 
         // 1. Load policy + parse asset name
         let policy = try loadPolicyForMintBurn(name: inputs.policyName, in: cwd, requireSigningKey: transactionOptions.sign)
@@ -513,7 +515,15 @@ extension TransactionSendable {
             [try feePaymentAddress.info.getSigningMethod().path.string, policy.signingKeyPath.string]
         }
 
-        // 10. Sidecar audit entry
+        // 10. Sidecar audit entry — only for a transaction that went to the network. A failed
+        //     or cancelled submission ends the process before this point.
+        guard transactionOptions.submit, context.type != .offline else {
+            noora.info(.alert(
+                "The .asset record was not changed, because nothing was submitted to the network.",
+                takeaways: ["It records \(inputs.action.verbLower)ing only with --submit, on an online machine."]
+            ))
+            return
+        }
         let sidecarBaseName = assetDisplay.isEmpty
             ? inputs.policyName
             : "\(inputs.policyName).\(assetDisplay)"

@@ -1,3 +1,4 @@
+import BigInt
 import Foundation
 import ArgumentParser
 import Noora
@@ -138,6 +139,32 @@ extension SendMainCommand {
                 ]
             ))
 
+            if transactionOptions.submit {
+                try requireSubmissionCanBeConfirmed(yes: transactionOptions.yes)
+            }
+
+            let utxos = try await queryAndFilterUtxos(
+                feePaymentAddress: feePaymentAddress.info,
+                context: context,
+                config: config
+            )
+
+            guard !utxos.isEmpty else {
+                noora.error(.alert(
+                    "No UTxOs found at source address.",
+                    takeaways: ["Ensure the source address has funds before sending."]
+                ))
+                throw ExitCode.failure
+            }
+
+            let special = utxosWithDatumOrScript(utxos)
+            if !special.isEmpty {
+                noora.warning(.alert(
+                    "This will spend \(special.count) UTxO(s) that hold a datum or a reference script: \(special.map(\.input.description).joined(separator: ", "))",
+                    takeaway: "The datum or script is lost, and transactions that use it stop working. Choose the inputs with --utxo-filter to keep them."
+                ))
+            }
+
             // Warn and confirm before proceeding — this drains the source address
             switch sendMode {
             case .all:
@@ -157,8 +184,8 @@ extension SendMainCommand {
                 ))
             }
 
-            // Non-interactive callers invoked `send all` explicitly, so proceed
-            // rather than aborting on a confirmation prompt that can't be shown.
+            // Without a terminal the transaction is built from the explicit arguments;
+            // submitting it then needs --yes, which is checked above.
             let confirmed = !isInteractiveSession() || noora.yesOrNoChoicePrompt(
                 title: "Confirm Send All",
                 question: "Are you sure you want to proceed?",
@@ -176,19 +203,9 @@ extension SendMainCommand {
                 protocolParamsFile: protocolParamsFile
             )
 
-            let utxos = try await queryAndFilterUtxos(
-                feePaymentAddress: feePaymentAddress.info,
-                context: context,
-                config: config
-            )
-
-            guard !utxos.isEmpty else {
-                noora.error(.alert(
-                    "No UTxOs found at source address.",
-                    takeaways: ["Ensure the source address has funds before sending."]
-                ))
-                throw ExitCode.failure
-            }
+            // Every token at the source, summed over its UTxOs
+            let allAssets = totalAssets(of: utxos)
+            if sendMode != .all { try checkFitsOneOutput(allAssets) }
 
             let logger = getLogger(config: config)
             let txBuilder = TxBuilder(context: context, logger: logger)
@@ -214,13 +231,7 @@ extension SendMainCommand {
                 )
 
             case .assetsOnly:
-                // Collect all assets across UTXOs
-                var assetsOut = MultiAsset([:])
-                for utxo in utxos {
-                    assetsOut.data.merge(utxo.output.amount.multiAsset.data) { current, _ in current }
-                }
-
-                guard !assetsOut.isEmpty else {
+                guard !allAssets.isEmpty else {
                     noora.error(.alert(
                         "No native assets found at source address.",
                         takeaways: ["Use 'all' or 'lovelaces-only' mode if you only have ADA."]
@@ -231,13 +242,13 @@ extension SendMainCommand {
                 // Calculate minimum lovelace for the asset output
                 let draftOutput = TransactionOutput(
                     address: toAddress.info.address!,
-                    amount: Value(coin: 1_000_000, multiAsset: assetsOut)
+                    amount: Value(coin: 1_000_000, multiAsset: allAssets)
                 )
                 let minLovelace = try await Utils.minLovelacePostAlonzo(draftOutput, context)
 
                 let assetTxOut = TransactionOutput(
                     address: toAddress.info.address!,
-                    amount: Value(coin: Int64(minLovelace), multiAsset: assetsOut)
+                    amount: Value(coin: Int64(minLovelace), multiAsset: allAssets)
                 )
                 try txBuilder.addOutput(assetTxOut)
 
@@ -256,22 +267,17 @@ extension SendMainCommand {
                 )
 
             case .lovelacesOnly:
-                // Collect all assets to return to source with minimum ADA
-                var assetsOut = MultiAsset([:])
-                for utxo in utxos {
-                    assetsOut.data.merge(utxo.output.amount.multiAsset.data) { current, _ in current }
-                }
-
-                if !assetsOut.isEmpty {
+                // Return all assets to source with minimum ADA
+                if !allAssets.isEmpty {
                     let draftOutput = TransactionOutput(
                         address: feePaymentAddress.info.address!,
-                        amount: Value(coin: 1_000_000, multiAsset: assetsOut)
+                        amount: Value(coin: 1_000_000, multiAsset: allAssets)
                     )
                     let minLovelaceForAssets = try await Utils.minLovelacePostAlonzo(draftOutput, context)
 
                     let assetReturnTxOut = TransactionOutput(
                         address: feePaymentAddress.info.address!,
-                        amount: Value(coin: Int64(minLovelaceForAssets), multiAsset: assetsOut)
+                        amount: Value(coin: Int64(minLovelaceForAssets), multiAsset: allAssets)
                     )
                     try txBuilder.addOutput(assetReturnTxOut)
 
@@ -293,12 +299,59 @@ extension SendMainCommand {
                 )
             }
 
+            do {
+                try Self.checkTokens(
+                    of: try Transaction.load(from: txFile.string),
+                    mode: sendMode,
+                    allAssets: allAssets,
+                    source: feePaymentAddress.info.address!,
+                    destination: toAddress.info.address!
+                )
+            } catch {
+                // Never leave a transaction behind that moves the wrong tokens.
+                try? FileManager.default.removeItem(atPath: txFile.string)
+                throw error
+            }
+
             try await signBuiltTransaction(
                 txRawFile: txRawFile,
                 txFile: txFile,
                 txSignedFile: txSignedFile
             ) {
                 [try feePaymentAddress.info.getSigningMethod().path.string]
+            }
+        }
+
+        // MARK: - Checks
+
+        /// One output holds at most a ledger Word64 of each token.
+        private func checkFitsOneOutput(_ assets: MultiAsset) throws {
+            for (policy, asset) in assets.data {
+                for (name, quantity) in asset.data where quantity > BigInt(UInt64.max) {
+                    throw ValidationError("The source holds \(quantity) of \(policy.payload.toHex).\(name.payload.toHex), more than one output can hold. Choose fewer inputs with --utxo-filter.")
+                }
+            }
+        }
+
+        /// Checks that a built transaction moves the tokens the way `mode` promises.
+        ///
+        /// - Parameter allAssets: Every token the transaction's inputs hold.
+        static func checkTokens(
+            of transaction: Transaction,
+            mode: AllSendMode,
+            allAssets: MultiAsset,
+            source: Address,
+            destination: Address
+        ) throws {
+            let owner = mode == .lovelacesOnly ? source : destination
+            guard totalAssets(in: transaction, to: owner) == allAssets,
+                  transaction.transactionBody.outputs.allSatisfy({ $0.address == owner || $0.amount.multiAsset.isEmpty })
+            else {
+                throw SwiftCardanoMultitoolError.valueError(
+                    mode == .lovelacesOnly
+                        ? "The built transaction does not return every token to the source address. Nothing was signed."
+                        : "The built transaction does not send every token to the destination address. Nothing was signed."
+                )
             }
         }
     }
