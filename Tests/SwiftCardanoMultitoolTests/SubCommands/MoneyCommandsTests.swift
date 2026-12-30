@@ -391,6 +391,11 @@ struct ExecuteOfflineTransactionTests {
         #expect(unconfirmed.submitted.isEmpty)
     }
 
+    @Test("labels from the file cannot control the terminal")
+    func labelsAreHarmless() {
+        #expect(printable("my-savings\u{1B}[2A\u{1B}[2K\r\n\u{202E}x") == "my-savings[2A[2Kx")
+    }
+
     @Test("the description shows the real recipient, amount and tokens")
     func describes() async throws {
         let from = try ChainFixtures.makeAddress(seed: 0x01), to = try ChainFixtures.makeAddress(seed: 0x66)

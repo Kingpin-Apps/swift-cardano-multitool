@@ -72,6 +72,14 @@ func requireSameNetwork(
 
 // MARK: - Description
 
+/// `text` without control characters, which could move the cursor and rewrite what the
+/// terminal already shows, and without the characters that change the text direction.
+func printable(_ text: String) -> String {
+    String(String.UnicodeScalarView(text.unicodeScalars.filter {
+        $0.properties.generalCategory != .control && $0.properties.generalCategory != .format
+    }))
+}
+
 /// What `transaction` does, read from the transaction itself, one line per fact.
 /// - Parameter inputs: The outputs its inputs spend, as found on chain.
 func transactionFacts(_ transaction: Transaction, inputs: [UTxO]) throws -> [String] {

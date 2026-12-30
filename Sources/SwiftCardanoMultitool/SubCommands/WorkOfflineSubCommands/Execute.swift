@@ -122,7 +122,7 @@ extension WorkOfflineMainCommand {
 
             // Display what the transaction does
             let era = entry.era.map { "\($0)" } ?? "unknown"
-            spacedPrint("\n[\(txIndex)] \(.primary("[\(era)]")) \(.muted("(\(entry.date ?? "unknown"))"))")
+            spacedPrint("\n[\(txIndex)] \(.primary("[\(era)]")) \(.muted("(\(printable(entry.date ?? "unknown")))"))")
             for fact in try transactionFacts(transaction, inputs: inputs) {
                 print("  \(fact)")
             }
@@ -131,7 +131,7 @@ extension WorkOfflineMainCommand {
                 (entry.toName ?? entry.toAddress).map { "to \($0)" }
             ].compactMap { $0 }
             if !labels.isEmpty {
-                print("  Label in the transfer file (not verified): \(labels.joined(separator: " "))")
+                print("  Label in the transfer file (not verified): \(printable(labels.joined(separator: " ")))")
             }
 
             let confirm = try confirmSubmission(

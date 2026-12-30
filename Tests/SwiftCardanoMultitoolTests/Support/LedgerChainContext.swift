@@ -44,11 +44,20 @@ final class LedgerChainContext: ChainContext, @unchecked Sendable {
     }
 }
 
-/// A folder that is removed when `body` ends.
+/// Holds the folders of `withTemporaryFolder` and is removed when the test process ends.
+///
+/// They are not removed earlier: a process that a parallel test starts takes over the working
+/// directory of the moment, and cannot start when that folder is gone.
+private let temporaryRoot: URL = {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("scm-tests-\(UUID().uuidString)")
+    atexit { try? FileManager.default.removeItem(at: temporaryRoot) }
+    return root
+}()
+
+/// Runs `body` with the path of a new, empty folder.
 func withTemporaryFolder<T>(_ body: (String) async throws -> T) async throws -> T {
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("scm-\(UUID().uuidString)")
+    let folder = temporaryRoot.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: folder) }
     return try await body(folder.path)
 }
 
