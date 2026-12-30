@@ -225,8 +225,8 @@ public struct OpCertUtils {
                     "If you want to create a new OpCert on an offline machine,",
                     "you should use the counter \(nextChainOpCertCount) for your next one:",
                     "",
-                    "  scm generate kes-keys --pool-name <poolName>",
-                    "  scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    "  scm generate node-kes-keys --pool-name <poolName>",
+                    "  scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ]
             ))
         } else {
@@ -322,7 +322,7 @@ public struct OpCertUtils {
             if kesError {
                 noora.warning(.alert(
                     "Please generate a new OpCertFile with the same CounterNumber \(nextChainOpCertCount) because of the KES-Error.",
-                    takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ))
             }
             return true
@@ -334,7 +334,7 @@ public struct OpCertUtils {
             
             noora.warning(.alert(
                 "Please use the CounterNumber \(nextChainOpCertCount) to generate a correct new OpCertFile.",
-                takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
             ))
             return false
         }
@@ -361,7 +361,7 @@ public struct OpCertUtils {
             if kesError {
                 noora.warning(.alert(
                     "Please generate a new OpCertFile with the next CounterNumber \(nextChainOpCertCount) because of the KES-Error.",
-                    takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ))
             }
             return true
@@ -375,7 +375,7 @@ public struct OpCertUtils {
             if kesError {
                 noora.warning(.alert(
                     "Please generate a new OpCertFile with the next CounterNumber \(nextChainOpCertCount) because of the KES-Error.",
-                    takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ))
             }
             return true

@@ -111,8 +111,10 @@ right `config.json` and genesis resolution follows.
 
 A missing target file is only a warning, not an error: the path is still saved so
 you can configure paths before the files exist. Writing `node`/`topology`
-re-saves the active config file in its existing format (`.json`/`.toml`/`.yaml`),
-which reorders keys and drops any comments.
+changes only that entry of the active config file. Other entries stay, including
+ones scm does not know, and values from environment variables are never written to
+the file. TOML files also keep their comments and order; JSON keys are sorted, and
+YAML comments are dropped.
 
 ### select
 
@@ -127,5 +129,6 @@ This subcommand is most useful in multi-environment setups where a named-configs
 ## Notes
 
 - The `CARDANO_MULTITOOL_CONFIG` environment variable must be set (or the interactive wizard used) for most other `scm` commands to function.
-- Environment variables always override the corresponding values in the config file. This allows you to inject secrets (e.g. `BLOCKFROST_PROJECT_ID`) without storing them in the file.
+- Environment variables always override the corresponding values in the config file. This allows you to inject secrets (e.g. `BLOCKFROST_PROJECT_ID`) without storing them in the file. `scm config init` does not copy them into the file either.
+- A new config file can be read by its owner only. An existing file keeps its permissions.
 - Config files support JSON, TOML, and YAML — the format is detected from the file extension (`.json`, `.toml`, `.yaml` / `.yml`).

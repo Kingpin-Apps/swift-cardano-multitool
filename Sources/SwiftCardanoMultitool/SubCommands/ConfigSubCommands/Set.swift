@@ -66,12 +66,12 @@ extension ConfigMainCommand {
 
                 case .node:
                     warnIfPathMissing(path, label: "Node config")
-                    try await updateActiveCardanoConfig { $0.config = path }
+                    try await setActiveCardanoPath(.config, to: path)
                     noora.success(.alert("Node config path set to \(.primary(path.string))."))
 
                 case .topology:
                     warnIfPathMissing(path, label: "Topology")
-                    try await updateActiveCardanoConfig { $0.topology = path }
+                    try await setActiveCardanoPath(.topology, to: path)
                     noora.success(.alert("Topology path set to \(.primary(path.string))."))
 
                 case .genesis:

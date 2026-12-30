@@ -240,6 +240,13 @@ extension ConfigMainCommand {
 
                 try config.save(to: configPath, as: fileType, overwrite: overwrite)
                 
+                if Environment.get(.blockfrostProjectId)?.isEmpty == false {
+                    noora.info(.alert(
+                        "The API key in \(Environment.blockfrostProjectId.rawValue) was not written to the file.",
+                        takeaways: ["scm reads the variable on every run; keep it set, or add the key to the file yourself."]
+                    ))
+                }
+
                 spacedPrint(
                     "Configuration file saved to: \(pathComponent(configPath.string))"
                 )

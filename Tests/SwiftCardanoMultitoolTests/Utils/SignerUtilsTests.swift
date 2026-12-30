@@ -376,8 +376,8 @@ struct SignerUtilsRenderDefaultSignTests {
         #expect(rendered.contains("\"secretKey\"") == false)
     }
 
-    @Test("json format includes secretKey when includeSecret is true")
-    func jsonIncludesSecret() throws {
+    @Test("the secret key is in the extended JSON only, as the help says")
+    func secretOnlyInExtendedJSON() throws {
         let result = sampleSignatureResult()
         let key = try sampleSigningKey()
         let rendered = try SignerUtils.renderDefaultSign(
@@ -385,7 +385,14 @@ struct SignerUtilsRenderDefaultSignTests {
             signingKey: key, format: .json,
             includeSecret: true
         )
-        #expect(rendered.contains("\"secretKey\""))
+        #expect(!rendered.contains("secretKey"))
+
+        let extended = try SignerUtils.renderDefaultSign(
+            result, payload: Data(),
+            signingKey: key, format: .jsonExtended,
+            includeSecret: true
+        )
+        #expect(extended.contains("\"secretKey\""))
     }
 
     @Test("jsonExtended format adds workMode and signDataHex")

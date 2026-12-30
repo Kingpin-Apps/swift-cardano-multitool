@@ -129,7 +129,7 @@ struct YaciConfigTests {
     }
 
     @Test("the [yaci] block is read through the ConfigReader path")
-    func readsYaciBlockFromProvider() {
+    func readsYaciBlockFromProvider() throws {
         let reader = ConfigReader(
             provider: InMemoryProvider(
                 name: "test",
@@ -141,7 +141,7 @@ struct YaciConfigTests {
                 ]
             )
         )
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.mode == .devkit)
         #expect(cfg.yaci?.apiUrl == "http://devkit.local:9000")
         #expect(cfg.yaci?.adminUrl == "http://devkit.local:11000")
@@ -149,7 +149,7 @@ struct YaciConfigTests {
     }
 
     @Test("a custom cardano.network written as an integer is not read back as mainnet")
-    func integerNetworkMagicSurvivesTheConfigReader() {
+    func integerNetworkMagicSurvivesTheConfigReader() throws {
         // `Network.custom` encodes as its bare magic, so it comes back from
         // TOML/JSON as an integer. Reading it only as a string silently produced
         // mainnet and aimed every address at the wrong network; swift-cardano-utils
@@ -161,19 +161,19 @@ struct YaciConfigTests {
                 values: ["cardano.network": 42, "cardano.era": "conway"]
             )
         )
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.cardano?.network == .custom(42))
     }
 
     @Test("a named cardano.network is still read as that network")
-    func namedNetworkStillWins() {
+    func namedNetworkStillWins() throws {
         let reader = ConfigReader(
             provider: InMemoryProvider(
                 name: "test",
                 values: ["cardano.network": "preprod", "cardano.era": "conway"]
             )
         )
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.cardano?.network == .preprod)
     }
 

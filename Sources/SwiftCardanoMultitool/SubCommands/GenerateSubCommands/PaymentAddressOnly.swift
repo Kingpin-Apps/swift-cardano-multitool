@@ -28,7 +28,7 @@ extension GenerateMainCommand {
         @Option(name: .shortAndLong, help: "Leaf index for HW or mnemonic key derivation. To be used together with --sub-account.")
         var index: Int? = nil
 
-        @Option(name: .shortAndLong, help: "The mnemonic phrase to use for generating the keys. If not provided, a new mnemonic will be generated.")
+        @Option(name: .shortAndLong, help: MnemonicUtils.optionHelp)
         var mnemonics: String? = nil
 
         @Option(name: .shortAndLong, help: "The language for the mnemonic phrase. Options are: \(Language.allCases.map { $0.rawValue }.joined(separator: ", ")).")
@@ -44,6 +44,8 @@ extension GenerateMainCommand {
         var tool: Tool? = nil
         
         mutating func validate() throws {
+            try MnemonicUtils.validate(mnemonics)
+
             switch keyGenMethod {
                 case .hw, .hwMulti, .mnemonics:
                     if subAccount == nil {
@@ -160,7 +162,11 @@ extension GenerateMainCommand {
             if addressName == nil && keyGenMethod == nil {
                 try await self.wizard()
             }
-            
+
+            // Apply defaults even when the wizard was skipped, so optionals aren't
+            // force-unwrapped while nil.
+            try self.validate()
+
             let config = try await MultitoolConfig.load()
             
             if tool == nil {
@@ -195,28 +201,6 @@ extension GenerateMainCommand {
                 try await FileUtils.displayFile(paymentSKey)
 
                 print("\n")
-            }
-
-            func saveMnemonics(_ phrase: String, to path: FilePath) throws {
-                do {
-                    try phrase.toData.write(
-                        to: URL(fileURLWithPath: path.string),
-                        options: .atomic
-                    )
-                    print(noora.format(
-                        "Mnemonics written to file: \(pathComponent(path.string))"
-                    ))
-                } catch {
-                    noora.error(
-                        .alert(
-                            "Could not write file: \(path.string). \(error)",
-                            takeaways: [
-                                "Make sure you have write permissions to the file path"
-                            ]
-                        )
-                    )
-                    throw ExitCode.failure
-                }
             }
 
             if keyGenMethod == .cli {
@@ -256,26 +240,17 @@ extension GenerateMainCommand {
                     "Generating Payment-Key via Derivation-Path: \(.primary("1852H/1815H/\(subAccount!)H/0/\(index!)"))"
                 ))
 
-                if tool == .cardanoCLI {
-                    print(noora.format(
-                        "Note: \(.primary("--tool cardano-cli")) is not wired up for mnemonics in payment-only mode; using \(.primary("SwiftCardano")) instead."
-                    ))
-                }
                 print(noora.format(
                     "Using \(.primary("SwiftCardano")) to generate payment key from mnemonics."
                 ))
 
-                if let existing = mnemonics, !existing.isEmpty {
-                    print(noora.format("Using Mnemonics: \(.primary(existing))"))
-                } else {
-                    mnemonics = try HDWallet.generateMnemonic(
-                        language: language,
-                        wordCount: wordCount
-                    ).joined(separator: " ")
-                    print(noora.format("Created Mnemonics: \(.primary(mnemonics!))"))
-                }
+                let phrase = try MnemonicUtils.phrase(
+                    supplied: mnemonics,
+                    language: language,
+                    wordCount: wordCount
+                )
 
-                let km = try MnemonicKeyManager(mnemonic: mnemonics!)
+                let km = try MnemonicKeyManager(mnemonic: phrase.text)
                 let paymentPath = DerivationPath(
                     purpose: DerivationPath.standardPurpose,
                     account: UInt32(subAccount!),
@@ -284,13 +259,12 @@ extension GenerateMainCommand {
                 )
 
                 let paymentSkeyType = try await km.paymentSigningKeyType(at: paymentPath)
-                try paymentSkeyType.save(to: paymentSKey.string)
-
                 let _paymentVKey = try await km.paymentVerificationKey(at: paymentPath)
-                try _paymentVKey.save(to: paymentVKey.string)
 
-                try saveMnemonics(mnemonics!, to: paymentMnemonics)
-                try await FileUtils.fileLock(paymentMnemonics)
+                // The phrase first: without it a new key could not be recovered.
+                try MnemonicUtils.save(phrase, to: paymentMnemonics)
+                try paymentSkeyType.save(to: paymentSKey.string)
+                try _paymentVKey.save(to: paymentVKey.string)
                 try await lockAndPrintKeys()
             }
             else if keyGenMethod == .enc {

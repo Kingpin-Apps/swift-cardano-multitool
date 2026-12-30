@@ -64,7 +64,7 @@ extension GenerateMainCommand {
         @Option(name: .long, help: "Leaf index for derivation (default 0).")
         var index: UInt32 = 0
 
-        @Option(name: .long, help: "BIP-39 mnemonic phrase. If omitted, a new mnemonic is generated.")
+        @Option(name: .long, help: MnemonicUtils.optionHelp)
         var mnemonics: String? = nil
 
         @Option(name: .long, help: "Optional BIP-39 passphrase (the '25th word').")
@@ -78,6 +78,10 @@ extension GenerateMainCommand {
 
         @Option(name: .long, help: "Word count for newly generated mnemonics.")
         var wordCount: WordCount = .twentyFour
+
+        mutating func validate() throws {
+            try MnemonicUtils.validate(mnemonics)
+        }
 
         mutating func wizard() async throws {
             name = noora.textPrompt(
@@ -120,36 +124,33 @@ extension GenerateMainCommand {
             try await FileUtils.checkFile(skey)
             try await FileUtils.checkFile(vkey)
 
-            let phrase: String
-            if let existing = mnemonics, !existing.isEmpty {
-                phrase = existing
-            } else {
-                phrase = try HDWallet.generateMnemonic(
-                    language: language,
-                    wordCount: wordCount
-                ).joined(separator: " ")
-                print(noora.format("Generated mnemonic: \(.primary(phrase))"))
+            if mnemonics == nil {
+                try await FileUtils.checkFile(mnemonicsFile)
             }
-            let words = phrase.split(separator: " ").map(String.init)
+
+            let phrase = try MnemonicUtils.phrase(
+                supplied: mnemonics,
+                language: language,
+                wordCount: wordCount
+            )
             let kind = path!.kind(account: account, index: index)
 
             let bundle: KeyPairBundle
             switch variant {
             case .icarus:
-                bundle = try Signer.Keygen.shelley(mnemonic: words, passphrase: passphrase, kind: kind)
+                bundle = try Signer.Keygen.shelley(mnemonic: phrase.words, passphrase: passphrase, kind: kind)
             case .ledger:
-                bundle = try Signer.Keygen.ledger(mnemonic: words, passphrase: passphrase, kind: kind)
+                bundle = try Signer.Keygen.ledger(mnemonic: phrase.words, passphrase: passphrase, kind: kind)
             case .trezor:
-                bundle = try Signer.Keygen.trezor(mnemonic: words, passphrase: passphrase, kind: kind)
+                bundle = try Signer.Keygen.trezor(mnemonic: phrase.words, passphrase: passphrase, kind: kind)
             }
 
+            // The phrase first: without it a new key could not be recovered.
+            if phrase.isNew {
+                try MnemonicUtils.save(phrase, to: mnemonicsFile)
+            }
             try bundle.signingKey.save(to: skey.string)
             try bundle.verificationKey.save(to: vkey.string)
-            if mnemonics == nil {
-                try await FileUtils.checkFile(mnemonicsFile)
-                try phrase.write(toFile: mnemonicsFile.string, atomically: true, encoding: .utf8)
-                try await FileUtils.fileLock(mnemonicsFile)
-            }
             try await FileUtils.fileLock(skey)
             try await FileUtils.fileLock(vkey)
 

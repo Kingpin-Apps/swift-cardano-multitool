@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SystemPackage
 import SwiftCardanoCore
 #if canImport(Darwin)
@@ -19,7 +20,8 @@ import Glibc
 /// descriptor scm cannot hand to the process it starts, and cardano-cli 11.2 reopens a named
 /// pipe endlessly instead of reading it. So for cardano-cli the decrypted key is written to a
 /// private folder (0700, file 0600) for the length of the one cardano-cli call, then deleted.
-/// Folders left by a killed scm are deleted on the next run.
+/// The folder is also deleted when scm is interrupted; one left by a killed scm is deleted on
+/// the next run.
 enum EncryptedKeyUtils {
 
     /// Whether the file at `path` is an encrypted key envelope. Files that are missing or are
@@ -150,45 +152,54 @@ enum EncryptedKeyUtils {
 /// A private temporary folder (0700) holding decrypted keys (0600) for one cardano-cli call.
 ///
 /// Its name carries scm's process ID, so a folder left behind by a killed scm can be recognised
-/// and deleted: every new folder first sweeps away those whose process is gone.
+/// and deleted: every scm start, and every new folder, first sweeps away those whose process is
+/// gone. When scm is interrupted, ``removeAllForExit()`` deletes the folders still in use.
 final class DecryptedKeyFolder {
     static let prefix = "scm-keys-"
     let path: String
 
+    /// The folders in use. Folders are created and deleted while this is locked, so that none
+    /// can appear after ``removeAllForExit()`` has run.
+    private static let live = Mutex<Set<String>>([])
+
     init() throws {
         Self.removeAbandoned()
-        path = FileManager.default.temporaryDirectory
+        let path = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(Self.prefix)\(getpid())-\(UUID().uuidString)").path
-        try FileManager.default.createDirectory(
-            atPath: path,
-            withIntermediateDirectories: false,
-            attributes: [.posixPermissions: 0o700]
-        )
+        try Self.live.withLock { live in
+            try FileManager.default.createDirectory(
+                atPath: path,
+                withIntermediateDirectories: false,
+                attributes: [.posixPermissions: 0o700]
+            )
+            live.insert(path)
+        }
+        self.path = path
     }
 
     /// Write `contents` to a new 0600 file called `name` in this folder.
     func write(_ contents: String, name: String) throws -> FilePath {
-        let file = "\(path)/\(name)"
-        let fd = open(file, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else {
-            throw SwiftCardanoMultitoolError.valueError(
-                "Couldn't write the decrypted key for cardano-cli: \(String(cString: strerror(errno)))")
-        }
-        defer { _ = systemClose(fd) }
-        let bytes = Array(contents.utf8)
-        var offset = 0
-        while offset < bytes.count {
-            let written = bytes[offset...].withUnsafeBytes { Foundation.write(fd, $0.baseAddress, $0.count) }
-            guard written > 0 else {
-                throw SwiftCardanoMultitoolError.valueError("Couldn't write the decrypted key for cardano-cli.")
-            }
-            offset += written
-        }
-        return FilePath(file)
+        let file = FilePath("\(path)/\(name)")
+        try FileUtils.createSecretFile(file, data: Data(contents.utf8))
+        return file
     }
 
     func remove() {
-        try? FileManager.default.removeItem(atPath: path)
+        Self.live.withLock { live in
+            try? FileManager.default.removeItem(atPath: path)
+            live.remove(path)
+        }
+    }
+
+    /// Delete every folder in use and keep new ones from being made. Only for a process that
+    /// is about to exit: `exit` runs while the folders are locked and must not return.
+    static func removeAllForExit(_ exit: () -> Never) -> Never {
+        live.withLock { live in
+            for path in live {
+                try? FileManager.default.removeItem(atPath: path)
+            }
+            exit()
+        }
     }
 
     /// Delete folders whose scm process no longer runs (it was killed before cleaning up).
@@ -204,14 +215,4 @@ final class DecryptedKeyFolder {
             }
         }
     }
-}
-
-/// `close(2)`.
-@inline(__always)
-private func systemClose(_ fd: Int32) -> Int32 {
-    #if canImport(Darwin)
-    return Darwin.close(fd)
-    #else
-    return Glibc.close(fd)
-    #endif
 }

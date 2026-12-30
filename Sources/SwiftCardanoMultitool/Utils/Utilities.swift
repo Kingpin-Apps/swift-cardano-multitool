@@ -2,7 +2,12 @@ import Foundation
 import SwiftCardanoCore
 @preconcurrency import Noora
 
-let noora = Noora(theme: Style.theme, content: Style.content)
+/// Noora's own signal handling exits with code 0, so ``Interruption`` handles the signals.
+let noora = Noora(
+    theme: Style.theme,
+    content: Style.content,
+    terminal: Terminal(signalBehavior: .none)
+)
 
 func spacedPrint(_ text: TerminalText) {
     print(

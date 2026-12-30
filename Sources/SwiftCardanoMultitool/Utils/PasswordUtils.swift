@@ -107,21 +107,25 @@ public class PasswordUtils {
     /// The password used to decrypt a file.
     ///
     /// When `CARDANO_MULTITOOL_DECRYPT_PASSWORD` is set its value is used, so decryption can run
-    /// without a password prompt; the value must still meet the strength rules. Otherwise the
-    /// user is prompted.
+    /// without a password prompt. Otherwise the user is prompted. The strength rules are for new
+    /// passwords only: a file that was encrypted elsewhere may have any password.
     /// - Parameter prompt: The prompt shown when falling back to interactive entry.
     /// - Returns: The password, and whether it came from the environment.
-    /// - Throws: `ExitCode.validationFailure` if the environment password is not strong enough.
+    /// - Throws: `ExitCode.validationFailure` if the environment password is empty.
     public static func getDecryptionPassword(
         prompt: TerminalText
     ) async throws -> (password: String, fromEnvironment: Bool) {
-        if let envPassword = try environmentPassword(.decryptPassword) {
+        if let envPassword = Environment.get(.decryptPassword) {
+            guard !envPassword.isEmpty else {
+                noora.error(.alert("The password in \(Environment.decryptPassword.rawValue) is empty."))
+                throw ExitCode.validationFailure
+            }
             return (envPassword, true)
         }
         let password = try await getSecurePassword(
             prompt: prompt,
             allowEmpty: false,
-            validateStrength: true
+            validateStrength: false
         )
         return (password, false)
     }

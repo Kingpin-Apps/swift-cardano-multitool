@@ -53,6 +53,9 @@ scm verify cip8 \
 |--------|-------------|
 | `--cose-sign1` | Hex-encoded `COSE_Sign1` message. |
 | `--cose-key` | Hex-encoded `COSE_Key` — optional when the key is embedded in the message. |
+| `--address` | The address that must have signed (bech32 or an `.addr` file). |
+
+Anyone can sign a message, so a valid signature alone does not say who signed. Name the expected signer with `--address`, or check the signing address: it is in the JSON outputs, and the plain output prints it to standard error, so standard output stays `true` or `false`.
 
 ### cip30
 
@@ -63,6 +66,8 @@ scm verify cip30 \
   --cose-sign1 84582a... \
   --cose-key a401...
 ```
+
+`--address` works as it does for `cip8`.
 
 ### cip100
 
@@ -82,7 +87,7 @@ scm verify cip100 --data-file proposal-signed.jsonld --json-extended
 | Code | Meaning |
 |------|---------|
 | `0` | Signature is valid. |
-| non-zero | Signature is invalid, malformed, or required inputs are missing. |
+| non-zero | Signature is invalid, malformed, made by another address than `--address`, or required inputs are missing. |
 
 ## Notes
 

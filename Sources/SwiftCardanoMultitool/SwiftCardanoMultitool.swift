@@ -114,6 +114,9 @@ enum MainCommands: String, CaseIterable, AlignedChoiceDescribable {
 /// Entry point called by the thin executable target.
 @available(macOS 10.15, macCatalyst 13, iOS 13, tvOS 13, watchOS 6, *)
 public func runApp() async {
+    Interruption.install()
+    // Decrypted keys that a killed scm left behind must not wait for the next signing command.
+    DecryptedKeyFolder.removeAbandoned()
     do {
         var command = try SwiftCardanoMultitool.parseAsRoot()
         if var asyncCmd = command as? any AsyncParsableCommand {
