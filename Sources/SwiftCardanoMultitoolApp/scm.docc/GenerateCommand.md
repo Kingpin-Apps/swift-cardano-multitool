@@ -113,10 +113,12 @@ scm generate node-operational-certificate \
 | Option | Description |
 |--------|-------------|
 | `--pool-name`, `-p` | Reads `<name>.cold.skey/vkey` and `<name>.cold.counter`; writes `<name>.node-XXX.opcert`. |
-| `--use-op-cert-counter`, `-u` | Override the counter file with an explicit value. |
+| `--use-op-cert-counter`, `-u` | Use this number instead of the one in the counter file. It can be higher than the number in the file, never lower, and it creates the file when it is missing. |
 | `--tool`, `-t` | Backend to use. |
 
 A node will not accept an operational certificate whose counter is below the one already on-chain.
+
+Each certificate takes the number in `<name>.cold.counter`, and the file then moves on to the next number. When the counter file is missing, belongs to another cold key, or holds a number the chain does not expect, the command stops, says what to do, and writes no certificate.
 
 ## Address generation
 
@@ -149,7 +151,7 @@ scm generate payment-address-only \
 | `--key-gen-method`, `-k` | `cli`, `enc`, `hw`, `hw_multi`, or `mnemonics`. |
 | `--sub-account`, `-s` | CIP-1852 account index — required for `hw`, `hw_multi`, `mnemonics`. Defaults to `0`. |
 | `--index`, `-i` | Leaf index used with `--sub-account`. Defaults to `0`. |
-| `--mnemonics`, `-m` | Existing BIP-39 mnemonic. Omit to generate a fresh one. |
+| `--mnemonics`, `-m` | Existing BIP-39 mnemonic, or `-` to type it at a prompt or read it from standard input. Omit to generate a fresh one, which is saved to `<name>….mnemonics`. An empty value is an error. |
 | `--language`, `-l` | Mnemonic language (default `english`). |
 | `--word-count`, `-w` | Mnemonic length: `12`, `15`, `18`, `21`, or `24` (default). |
 | `--tool`, `-t` | Backend to use. |
@@ -263,6 +265,8 @@ These subcommands target more specialized workflows; pass `--help` for the full 
 | `vote-key` | Generate a CIP-36 Catalyst voting keypair from a mnemonic. |
 | `calidus-key` | Generate a CIP-151 Calidus pool-operator keypair from a mnemonic. |
 | `byron-key` | Generate a Byron-era (Daedalus) keypair from a mnemonic. |
+
+These commands, like the ones above, derive the keys themselves: the mnemonic is never given to another program. A flag value can be seen in the process list and in the shell history, so prefer `--mnemonics -`. Key and mnemonic files can be read by their owner only.
 
 ## Notes
 

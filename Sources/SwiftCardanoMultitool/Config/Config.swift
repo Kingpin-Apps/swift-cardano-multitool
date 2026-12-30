@@ -64,7 +64,7 @@ extension MultitoolConfigs: Codable {
         }
         
         let data = try JSONEncoder().encode(self)
-        try data.write(to: URL(fileURLWithPath: path.string), options: .atomic)
+        try FileUtils.writeConfigFile(path, data: data)
     }
     
     /// Load the configuration from the default path specified by the `CONFIG` environment variable.
@@ -359,7 +359,10 @@ public struct MultitoolConfig: Codable, Sendable {
     /// Creates a new MultitoolConfig using values from the provided reader.
     ///
     /// - Parameter config: The config reader to read configuration values from.
-    public init(config: ConfigReader) {
+    /// - Throws: `SwiftCardanoMultitoolError` for an unknown network or mode, or an error from
+    ///   `SwiftCardanoUtils` for a section that can't be used, such as a container without a
+    ///   runtime. Falling back to a default would run commands on another network.
+    public init(config: ConfigReader) throws {
         
         self.blockfrostProjectId = config.string(
             forKey: CodingKeys.blockfrostProjectId.configKey
@@ -377,18 +380,24 @@ public struct MultitoolConfig: Codable, Sendable {
             forKey: CodingKeys.koiosApiKey.configKey
         ).flatMap { $0.isEmpty ? nil : $0 }
         
-        self.cardano = try? CardanoConfig(config: config)
-        self.mithril = try? MithrilConfig(config: config)
-        self.ogmios = try? OgmiosConfig(config: config)
-        self.kupo = try? KupoConfig(config: config)
+        try Self.checkNetwork(config.string(forKey: "cardano.network"))
+        self.cardano = try CardanoConfig(config: config)
+        self.mithril = try MithrilConfig(config: config)
+        self.ogmios = try OgmiosConfig(config: config)
+        self.kupo = try KupoConfig(config: config)
         self.yaci = YaciConfig(config: config)
         self.utxorpc = UTxORPCConfig(config: config)
         
-        self.mode = config.string(
-            forKey: CodingKeys.mode.configKey,
-            as: Mode.self,
-            default: .auto,
-        )
+        if let mode = config.string(forKey: CodingKeys.mode.configKey), !mode.isEmpty {
+            guard let known = Mode(rawValue: mode) else {
+                throw SwiftCardanoMultitoolError.invalidConfiguration(
+                    "unknown mode '\(mode)' (mode in the config file, or the MODE variable). Use one of: \(Mode.allCases.map(\.rawValue).joined(separator: ", "))."
+                )
+            }
+            self.mode = known
+        } else {
+            self.mode = .auto
+        }
         
         self.offlineFile = config.string(
             forKey: CodingKeys.offlineFile.configKey,
@@ -471,6 +480,21 @@ public struct MultitoolConfig: Codable, Sendable {
         ))
     }
     
+    /// Reject a `cardano.network` that is neither a known name nor a network magic. The config
+    /// reader of `SwiftCardanoUtils` would take it for mainnet.
+    private static func checkNetwork(_ name: String?) throws {
+        guard let name else { return }
+        let known = ["mainnet", "preprod", "preview", "guildnet", "sanchonet"]
+        if known.contains(name.lowercased()) || Int(name) != nil { return }
+        throw SwiftCardanoMultitoolError.unsupportedNetwork(
+            "'\(name)' (cardano.network in the config file, or the CARDANO_NETWORK variable). Use one of: \(known.joined(separator: ", ")), or the network magic."
+        )
+    }
+
+    /// The configuration that `scm config init` starts from.
+    ///
+    /// API keys are left empty even when the environment holds them: scm reads the environment
+    /// on every run, so there is no reason to put a copy in a file.
     static func `default`(network: Network = .mainnet, mode: Mode = .auto) throws -> MultitoolConfig {
         let cwd = FilePath(FileManager.default.currentDirectoryPath)
         var cardanoConfig = try CardanoConfig.default()
@@ -482,11 +506,11 @@ public struct MultitoolConfig: Codable, Sendable {
         // the bottom where it is silently scoped into the last table and never
         // read. Empty strings are treated as unset by the reader.
         var config = MultitoolConfig(
-            blockfrostProjectId: Environment.get(.blockfrostProjectId) ?? "",
+            blockfrostProjectId: "",
             cardano: cardanoConfig,
-            mithril: try? MithrilConfig.default(),
-            ogmios: try? OgmiosConfig.default(),
-            kupo: try? KupoConfig.default(),
+            mithril: try MithrilConfig.default(),
+            ogmios: try OgmiosConfig.default(),
+            kupo: try KupoConfig.default(),
             yaci: .default(),
             mode: mode,
             offlineFile: cwd.appending("offline-transfer.json"),
@@ -517,7 +541,7 @@ public struct MultitoolConfig: Codable, Sendable {
         let data = ext == "toml" ? try encodeAsToml()
             : (ext == "yaml" || ext == "yml") ? try encodeAsYaml()
             : try encodeAsJson()
-        try data.write(to: URL(fileURLWithPath: path.string), options: .atomic)
+        try FileUtils.writeConfigFile(path, data: data)
     }
 
     /// Save the configuration to a file using an explicit file type.
@@ -535,7 +559,7 @@ public struct MultitoolConfig: Codable, Sendable {
             case .yaml: data = try encodeAsYaml()
             case .json: data = try encodeAsJson()
         }
-        try data.write(to: URL(fileURLWithPath: path.string), options: .atomic)
+        try FileUtils.writeConfigFile(path, data: data)
     }
 
     func encodeAsYaml() throws -> Data {
@@ -692,10 +716,11 @@ public struct MultitoolConfig: Codable, Sendable {
     /// - Parameter path: The file path.
     /// - Returns: The loaded configuration.
     /// - Throws: An error if the file cannot be read or parsed.
-    /// - Note: Environment variables will override values in the JSON file.
-    static func load(from path: FilePath) async throws -> MultitoolConfig {
+    /// - Note: Environment variables will override values in the JSON file, unless
+    ///   `includingEnvironment` is false.
+    static func load(from path: FilePath, includingEnvironment: Bool = true) async throws -> MultitoolConfig {
         let ext = path.extension?.lowercased()
-        var providers: [any ConfigProvider] = [EnvironmentVariablesProvider()]
+        var providers: [any ConfigProvider] = includingEnvironment ? [EnvironmentVariablesProvider()] : []
         if ext == "toml" {
             providers.append(try await FileProvider<TOMLSnapshot>(
                 parsingOptions: .default,
@@ -713,14 +738,15 @@ public struct MultitoolConfig: Codable, Sendable {
         }
         
         let config = ConfigReader(providers: providers)
-        return MultitoolConfig(config: config)
+        return try MultitoolConfig(config: config)
     }
     
     func toSwiftCardanoUtilsConfig() -> SwiftCardanoUtils.Config {
         return Config(
             cardano: self.cardano,
             ogmios: self.ogmios,
-            kupo: self.kupo
+            kupo: self.kupo,
+            mithril: self.mithril
         )
     }
 }

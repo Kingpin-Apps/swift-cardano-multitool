@@ -101,7 +101,7 @@ extension ProtectMainCommand {
             }
             
             let (password, fromEnvironment) = try await PasswordUtils.getDecryptionPassword(
-                prompt: "\(.secondary("Please provide a strong password (min. 10 chars, uppercase, lowercase, specialchars) for the decryption ... (empty to abort)"))"
+                prompt: "\(.secondary("Please provide the password of the file ... (empty to abort)"))"
             )
             if fromEnvironment {
                 noora.info("Using the password from \(Environment.decryptPassword.rawValue).")
@@ -142,14 +142,18 @@ extension ProtectMainCommand {
             do {
                 try await FileUtils.dumpLockedFile(fileName, data: data.toString)
                 savedSKey = try await FileUtils.loadLockedFile(fileName)
+                // Read it back through the name the user gave, link or not.
+                let saved = try TextEnvelope.loadRaw(from: fileName)
+                guard saved == skey else {
+                    throw SwiftCardanoMultitoolError.operationError("the file does not hold the decrypted key")
+                }
             } catch {
                 noora.error(.alert(
                     "Failed to save the decrypted SKEY-File to disc: \(error.localizedDescription)",
                     takeaways: [
                         "Please ensure that you have the necessary permissions to write to the specified location.",
-                        "Target file maybe corrupted or overwritten by another process.",
                         "Verify that the file path is correct and accessible.",
-                        "Please use your original SKEY content to recover it: \n\(data.toString)"
+                        "Your original SKEY-File was not changed, unless another program replaced it."
                     ]
                 ))
                 throw ExitCode.failure

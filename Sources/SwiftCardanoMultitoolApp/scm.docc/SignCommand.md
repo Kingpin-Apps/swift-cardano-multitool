@@ -18,7 +18,7 @@ Every subcommand shares the same output controls (via `SignerOutputOptions`):
 | *(default)* | Plain text — just the signature / blob. |
 | `--json` | Compact JSON envelope. |
 | `--json-extended` | JSON with all derived fields (publicKey, signed hash, etc.). |
-| `--include-secret` | Include the signing key in the JSON output (use with care). |
+| `--include-secret` | Include the signing key in the `--json-extended` output (use with care). No effect on the other formats. |
 | `--out-file`, `-o` | Write the rendered output to a file. |
 
 Payload input is also shared where it applies: `--data` (UTF-8), `--data-hex`, or `--data-file`.

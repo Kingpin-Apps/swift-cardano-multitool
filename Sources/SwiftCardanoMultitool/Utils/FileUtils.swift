@@ -11,7 +11,10 @@
 ///
 /// Conventions:
 /// - "Lock" sets permissions to 0400 (owner read-only). "Unlock" sets 0600 (owner read/write).
-/// - Functions that read or write a "locked" file call `fileUnlock` before I/O and `fileLock` afterward.
+/// - Functions that read a "locked" file call `fileUnlock` before I/O and `fileLock` afterward. Functions
+///   that write one put a new 0400 file in its place.
+/// - Files with secret contents are created with `createSecretFile` or `replaceSecretFile`, never with
+///   `Data.write`, which leaves them readable by other users until they are locked.
 /// - Most throwing functions surface `SwiftCardanoMultitoolError` when an expected precondition fails, or
 ///   `ExitCode.validationFailure` when a user-facing validation message has already been emitted.
 /// - Socket checks are supported on Apple platforms via Darwin constants and guarded elsewhere.
@@ -222,27 +225,123 @@ public struct FileUtils {
         return dict
     }
     
-    /// Writes a UTF-8 string to `path` atomically.
+    /// The file that `path` stands for: the target of a symbolic link, or `path` itself.
+    ///
+    /// Replacing a file by renaming a new one over it would replace the link and leave the file
+    /// it points to as it was, so every writer here works on the target.
+    /// - Parameter path: File to resolve. It does not have to exist.
+    /// - Throws: `SwiftCardanoMultitoolError.fileNotFound` for a link whose target is missing.
+    public static func linkTarget(_ path: FilePath) throws -> FilePath {
+        let absolute = absolutePath(path)
+        guard (try? FileManager.default.destinationOfSymbolicLink(atPath: absolute.string)) != nil else {
+            return absolute
+        }
+        guard let resolved = realpath(absolute.string, nil) else {
+            throw SwiftCardanoMultitoolError.fileNotFound(path)
+        }
+        defer { free(resolved) }
+        return FilePath(String(cString: resolved))
+    }
+
+    /// How many names (hard links) the file at `path` has.
+    static func linkCount(_ path: FilePath) throws -> Int {
+        let attributes = try FileManager.default.attributesOfItem(atPath: try linkTarget(path).string)
+        return (attributes[.referenceCount] as? NSNumber)?.intValue ?? 1
+    }
+
+    /// Writes a UTF-8 string to `path` atomically. A symbolic link is followed.
     /// - Parameters:
     ///   - path: Destination file path.
     ///   - data: String contents to write.
     public static func dumpFile(_ path: FilePath, data: String) throws {
         let d = Data(data.utf8)
-        try d.write(to: URL(fileURLWithPath: path.string), options: .atomic)
+        try d.write(to: URL(fileURLWithPath: try linkTarget(path).string), options: .atomic)
     }
-    
-    /// Unlocks if needed, writes a UTF-8 string atomically, then locks again.
+
+    /// Creates a file for secret contents, readable by its owner only from the first byte.
+    ///
+    /// The file is opened with exclusive creation, so an existing file (or a link planted at
+    /// `path`) is never followed or replaced, whatever the umask is.
+    /// - Parameters:
+    ///   - path: File to create. It must not exist.
+    ///   - data: Contents to write.
+    ///   - mode: Permissions of the finished file: 0600, or 0400 for a locked one.
+    /// - Throws: `SwiftCardanoMultitoolError.fileAlreadyExists` when `path` is taken, or
+    ///   `.ioError` when it cannot be written. A partly written file is deleted.
+    static func createSecretFile(_ path: FilePath, data: Data, mode: mode_t = 0o600) throws {
+        let file = absolutePath(path).string
+        let descriptor = open(file, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            if errno == EEXIST { throw SwiftCardanoMultitoolError.fileAlreadyExists(path) }
+            throw posixError("Could not create \(file)")
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+        do {
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            guard fchmod(descriptor, mode) == 0 else {
+                throw posixError("Could not set the permissions of \(file)")
+            }
+            try handle.close()
+        } catch {
+            try? handle.close()
+            unlink(file)
+            throw error
+        }
+    }
+
+    /// Writes secret contents to `path`, replacing the file that is there.
+    ///
+    /// The contents go to a new owner-only file in the same folder, which then takes the place
+    /// of the old one, so a failure leaves the old file complete. A symbolic link is followed.
+    /// - Parameters:
+    ///   - path: Destination file path.
+    ///   - data: Contents to write.
+    ///   - mode: Permissions of the finished file.
+    static func replaceSecretFile(_ path: FilePath, data: Data, mode: mode_t = 0o600) throws {
+        let target = try linkTarget(path)
+        let temporary = target.removingLastComponent()
+            .appending(".\(target.lastComponent?.string ?? "file").\(UUID().uuidString).tmp")
+        try createSecretFile(temporary, data: data, mode: mode)
+        guard rename(temporary.string, target.string) == 0 else {
+            let error = posixError("Could not replace \(target.string)")
+            unlink(temporary.string)
+            throw error
+        }
+    }
+
+    /// Writes a configuration file, which may hold API keys.
+    ///
+    /// A new file is readable by its owner only. An existing file keeps its permissions, and a
+    /// symbolic link is followed.
+    static func writeConfigFile(_ path: FilePath, data: Data) throws {
+        let target = try linkTarget(path)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: target.string)
+        guard let mode = (attributes?[.posixPermissions] as? NSNumber)?.uint16Value else {
+            return try createSecretFile(target, data: data)
+        }
+        try replaceSecretFile(target, data: data, mode: mode_t(mode))
+    }
+
+    /// The current `errno` as an error whose description says what failed and why.
+    private static func posixError(_ action: String) -> SwiftCardanoMultitoolError {
+        let code = errno
+        return .ioError(NSError(
+            domain: NSPOSIXErrorDomain,
+            code: Int(code),
+            userInfo: [NSLocalizedDescriptionKey: "\(action): \(String(cString: strerror(code)))"]
+        ))
+    }
+
+    /// Writes a UTF-8 string as a locked (0400) file, replacing the file that is there.
+    ///
+    /// The contents are never readable by other users, not even for a moment, and a symbolic
+    /// link is followed.
     /// - Parameters:
     ///   - path: Destination file path.
     ///   - data: String contents to write.
     public static func dumpLockedFile(_ path: FilePath, data: String) async throws {
-        do {
-            try await fileUnlock(path)
-        } catch {
-            // ignore if file didn't exist
-        }
-        try dumpFile(path, data: data)
-        try await fileLock(path)
+        try replaceSecretFile(path, data: Data(data.utf8), mode: 0o400)
     }
     
     /// Serializes a dictionary to pretty-printed JSON and writes it atomically.
@@ -251,10 +350,10 @@ public struct FileUtils {
     ///   - data: Dictionary to encode.
     public static func dumpJSONFile(_ path: FilePath, data: [String: Any]) throws {
         let jsonData = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted])
-        try jsonData.write(to: URL(fileURLWithPath: path.string), options: .atomic)
+        try jsonData.write(to: URL(fileURLWithPath: try linkTarget(path).string), options: .atomic)
     }
     
-    /// Unlocks if needed, writes pretty-printed JSON, then locks again.
+    /// Writes pretty-printed JSON as a locked (0400) file; see ``dumpLockedFile(_:data:)``.
     /// - Parameters:
     ///   - path: Destination JSON file.
     ///   - data: Dictionary to encode.

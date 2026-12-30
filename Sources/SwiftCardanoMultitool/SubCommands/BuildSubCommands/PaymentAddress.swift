@@ -92,6 +92,10 @@ extension BuildMainCommand {
                     // Check if stakeVkey file exists
                     stakeVkey = FileUtils.absolutePath("\(addressName!).stake.vkey")
                     if !FileManager.default.fileExists(atPath: stakeVkey!.string) {
+                        noora.warning(.alert(
+                            "No stake key was found at \(.primary(stakeVkey!.string)).",
+                            takeaway: "The address will have no stake part: it earns no rewards and is not the base address of these keys. Use --stake-vkey to name the file."
+                        ))
                         stakeVkey = nil
                     }
                 }

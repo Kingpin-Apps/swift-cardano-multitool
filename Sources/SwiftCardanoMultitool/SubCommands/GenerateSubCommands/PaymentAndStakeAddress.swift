@@ -28,7 +28,7 @@ extension GenerateMainCommand {
         @Option(name: .shortAndLong, help: "Generates Payment keys using Ledger/Trezor HW-Keys with SubAccount at this number.")
         var subAccount: Int? = nil
         
-        @Option(name: .shortAndLong, help: "The mnemonic phrase to use for generating the keys. If not provided, a new mnemonic will be generated.")
+        @Option(name: .shortAndLong, help: MnemonicUtils.optionHelp)
         var mnemonics: String? = nil
         
         @Option(name: .shortAndLong, help: "The language for the mnemonic phrase. Options are: \(Language.allCases.map { $0.rawValue }.joined(separator: ", ")).")
@@ -44,6 +44,8 @@ extension GenerateMainCommand {
         var tool: Tool? = nil
         
         mutating func validate() throws {
+            try MnemonicUtils.validate(mnemonics)
+
             switch keyGenMethod {
                 case .mnemonics, .hw, .hwMulti, .hybrid, .hybridMulti, .hybridEnc, .hybridMultiEnc:
                     if  subAccount == nil{
@@ -231,29 +233,9 @@ extension GenerateMainCommand {
                 print("\n")
             }
             
-            func saveMnemonics(_ mnemonics: String, to path: FilePath) throws {
-                // save memnonics
-                do {
-                    try mnemonics.toData.write(
-                        to: URL(fileURLWithPath: path.string),
-                        options: .atomic
-                    )
-                    print(noora.format(
-                        "Mnemonics written to file: \(pathComponent(path.string))"
-                    ))
-                } catch {
-                    noora.error(
-                        .alert(
-                            "Could not write file: \(path.string). \(error)",
-                            takeaways: [
-                                "Make sure you have write permissions to the file path"
-                            ]
-                        )
-                    )
-                    throw ExitCode.failure
-                }
-            }
-            
+            // The keys of the mnemonic phrase, used for the payment and then the stake key.
+            var mnemonicKeys: MnemonicKeyManager? = nil
+
             // Generate Payment Address Keys
             if keyGenMethod == .cli {
 
@@ -294,175 +276,36 @@ extension GenerateMainCommand {
                     "Generating CLI Payment-Keys via Derivation-Path: \(.primary("\(hwRootPath)H/1815H/\(subAccount!)H/0/\(index!)"))")
                 )
 
-                switch tool {
+                // The keys are derived in this process for both tools, so the phrase never
+                // reaches another program.
+                print(noora.format(
+                    "Using \(.primary("SwiftCardano")) to generate address keys from mnemonics.")
+                )
 
-                    case .cardanoCLI:
-                        print(noora.format(
-                            "Using \(.primary("cardano-signer")) to generate address keys from mnemonics."
-                        ))
-                        let signer = try await CardanoSigner(
-                            configuration: config.toSwiftCardanoUtilsConfig()
-                        )
-                        
-                        let signerResponse: [String: Any]
-                        
-                        if let mnemonics = mnemonics, mnemonics.isEmpty == false {
-                            
-                            print(noora.format(
-                                "Using Mnemonics: \(.primary(mnemonics))"
-                            ))
-                            
-                            let responseJSON = try await signer.keygen(
-                                path: "\(hwRootPath)H/1815H/\(subAccount!)H/0/\(index!)",
-                                mnemonics: .words(mnemonics),
-                                withChainCode: true,
-                                outputFormat: .jsonExtended,
-                                outSkey: paymentSKey
-                            )
-                            signerResponse = try JSONSerialization.jsonObject(
-                                with: responseJSON.toData,
-                                options: []
-                            ) as! [String: Any]
-                            
-                            print(noora.format(
-                                "Keys generated successfully from provided mnemonics."
-                            ))
-                        }
-                        else {
-                            print(noora.format(
-                                "Using \(.primary("cardano-signer")) to generate new mnemonics."
-                            ))
-                            // Generate new mnemonics
-                            let responseJSON = try await signer.keygen(
-                                path: "\(hwRootPath)H/1815H/\(subAccount!)H/0/\(index!)",
-                                withChainCode: true,
-                                outputFormat: .jsonExtended,
-                                outSkey: paymentSKey,
-                            )
-                            
-                            do {
-                                signerResponse = try (JSONSerialization.jsonObject(
-                                    with: responseJSON.toData,
-                                    options: []
-                                ) as? [String: Any])!
-                                
-                                if let mnemonicsFromSigner = signerResponse["mnemonic"] as? String {
-                                    mnemonics = mnemonicsFromSigner
-                                    
-                                    print(noora.format(
-                                        "Created Mnemonics: \(.primary(mnemonicsFromSigner))"
-                                    ))
-                                    
-                                }
-                                else {
-                                    noora.error(.alert(
-                                        "Failed to generate mnemonics from the response from the signer",
-                                        takeaways: [
-                                            "Make sure the response from the signer is in the correct format",
-                                            "\(responseJSON)"
-                                        ]
-                                    ))
-                                    throw ExitCode.failure
-                                }
-                            }
-                            catch let error as NSError {
-                                noora.error(
-                                    .alert(
-                                        "Failed to load: \(error.localizedDescription)",
-                                        takeaways: [
-                                            "Make sure the response from the signer is in the correct format",
-                                            "\(responseJSON)"
-                                        ]
-                                    )
-                                )
-                                throw ExitCode.failure
-                            }
-                        }
-                        
-                        // save memnonics
-                        try saveMnemonics(mnemonics!, to: paymentMnemonics)
-                        
-                        let extendedVKeyJSON = (signerResponse["output"] as! [String: Any])["vkey"] as! [String: String]
-                        let extendedVKeyData = try JSONEncoder().encode(extendedVKeyJSON)
-                        
-                        // Save Extended VKEY to tmp directory
-                        let tmpDir = FilePath(FileManager.default.temporaryDirectory.path)
-                        let tmpVKey = tmpDir.appending("temp.extended.vkey")
-                        try extendedVKeyData.write(
-                            to: URL(fileURLWithPath: tmpVKey.string),
-                            options: .atomic
-                        )
-                        
-                        let cli = try await CardanoCLI(configuration: config.toSwiftCardanoUtilsConfig())
-                        let vkeyJSON = try await cli.key.nonExtendedKey(
-                            arguments: [
-                                "--extended-verification-key-file", FileUtils.absolutePath(tmpVKey).string,
-                                "--verification-key-file", "/dev/stdout"
-                            ]
-                        )
-                        
-                        var vkey = try JSONSerialization.jsonObject(
-                            with: vkeyJSON.toData,
-                            options: []
-                        ) as! [String: String]
-                        vkey["description"] = "Payment Verification Key"
-                        let vkeyData = try JSONEncoder().encode(vkey)
-                        
-                        do {
-                            try vkeyData.write(
-                                to: URL(fileURLWithPath: paymentVKey.string),
-                                options: .atomic
-                            )
-                        }
-                        catch {
-                            noora.error(
-                                .alert(
-                                    "Could not write file: \(paymentVKey.string). \(error)",
-                                    takeaways: [
-                                        "Make sure you have write permissions to the file path"
-                                    ]
-                                )
-                            )
-                            throw ExitCode.failure
-                        }
+                let phrase = try MnemonicUtils.phrase(
+                    supplied: mnemonics,
+                    language: language,
+                    wordCount: wordCount
+                )
+                let manager = try MnemonicKeyManager(mnemonic: phrase.text)
+                let paymentPath = DerivationPath(
+                    purpose: UInt32(hwRootPath)!,
+                    account: UInt32(subAccount!),
+                    role: .external,
+                    index: UInt32(index!)
+                )
+                let paymentSkeyType = try await manager.paymentSigningKeyType(at: paymentPath)
+                let _paymentVKey = try await manager.paymentVerificationKey(at: paymentPath)
 
-                    default:
-                        print(noora.format(
-                            "Using \(.primary("SwiftCardano")) to generate address keys from mnemonics.")
-                        )
+                // The phrase first: without it a new key could not be recovered.
+                try MnemonicUtils.save(phrase, to: paymentMnemonics)
+                try paymentSkeyType.save(to: paymentSKey.string)
+                try _paymentVKey.save(to: paymentVKey.string)
 
-                        if let existing = mnemonics, !existing.isEmpty {
-                            print(noora.format("Using Mnemonics: \(.primary(existing))"))
-                        } else {
-                            mnemonics = try HDWallet.generateMnemonic(
-                                language: language,
-                                wordCount: wordCount
-                            ).joined(separator: " ")
-                            print(noora.format("Created Mnemonics: \(.primary(mnemonics!))"))
-                        }
+                print(noora.format("Keys generated successfully from mnemonics."))
 
-                        let km = try MnemonicKeyManager(mnemonic: mnemonics!)
-                        let paymentPath = DerivationPath(
-                            purpose: UInt32(hwRootPath)!,
-                            account: UInt32(subAccount!),
-                            role: .external,
-                            index: UInt32(index!)
-                        )
-
-                        let paymentSkeyType = try await km.paymentSigningKeyType(at: paymentPath)
-                        try paymentSkeyType.save(to: paymentSKey.string)
-
-                        let _paymentVKey = try await km.paymentVerificationKey(at: paymentPath)
-                        try _paymentVKey.save(to: paymentVKey.string)
-
-                        print(noora.format("Keys generated successfully from mnemonics."))
-
-                        // save memnonics
-                        try saveMnemonics(mnemonics!, to: paymentMnemonics)
-
-                    try await FileUtils.fileLock(paymentMnemonics)
-                    try await lockAndPrintPaymentKeys()
-                }
+                mnemonicKeys = manager
+                try await lockAndPrintPaymentKeys()
             }
             else if keyGenMethod == .enc {
                 var skey: TextEnvelope
@@ -598,95 +441,29 @@ extension GenerateMainCommand {
                     "\nGenerating CLI Stake-Keys via Derivation-Path: \(.primary("\(hwRootPath)H/1815H/\(subAccount!)H/2/\(index!)"))\n")
                 )
 
-                switch tool {
-                    case .cardanoCLI:
-                        print(noora.format(
-                            "\nUsing \(.primary("cardano-signer")) to generate stake address keys from mnemonics...\n"
-                        ))
-                        let signer = try await CardanoSigner(
-                            configuration: config.toSwiftCardanoUtilsConfig()
-                        )
-                        
-                        let responseJSON = try await signer.keygen(
-                            path: "\(hwRootPath)H/1815H/\(subAccount!)H/2/\(index!)",
-                            mnemonics: .words(mnemonics!),
-                            withChainCode: true,
-                            outputFormat: .jsonExtended,
-                            outSkey: stakeSKey
-                        )
-                        let signerResponse = try JSONSerialization.jsonObject(
-                            with: responseJSON.toData,
-                            options: []
-                        ) as! [String: Any]
-                        
-                        let extendedVKeyJSON = (signerResponse["output"] as! [String: Any])["vkey"] as! [String: String]
-                        let extendedVKeyData = try JSONEncoder().encode(extendedVKeyJSON)
-                        
-                        // Save Extended VKEY to tmp directory
-                        let tmpDir = FilePath(FileManager.default.temporaryDirectory.path)
-                        let tmpVKey = tmpDir.appending("temp.extended.vkey")
-                        try extendedVKeyData.write(
-                            to: URL(fileURLWithPath: tmpVKey.string),
-                            options: .atomic
-                        )
-                        
-                        let cli = try await CardanoCLI(configuration: config.toSwiftCardanoUtilsConfig())
-                        let vkeyJSON = try await cli.key.nonExtendedKey(
-                            arguments: [
-                                "--extended-verification-key-file", FileUtils.absolutePath(tmpVKey).string,
-                                "--verification-key-file", "/dev/stdout"
-                            ]
-                        )
-                        
-                        var vkey = try JSONSerialization.jsonObject(
-                            with: vkeyJSON.toData,
-                            options: []
-                        ) as! [String: String]
-                        vkey["description"] = "Stake Verification Key"
-                        let vkeyData = try JSONEncoder().encode(vkey)
-                        
-                        do {
-                            try vkeyData.write(
-                                to: URL(fileURLWithPath: stakeVKey.string),
-                                options: .atomic
-                            )
-                        }
-                        catch {
-                            noora.error(
-                                .alert(
-                                    "Could not write file: \(stakeVKey.string). \(error)",
-                                    takeaways: [
-                                        "Make sure you have write permissions to the file path"
-                                    ]
-                                )
-                            )
-                            throw ExitCode.failure
-                        }
+                print(noora.format(
+                    "\nUsing \(.primary("SwiftCardano")) to generate stake address keys from mnemonics...\n")
+                )
 
-                    default:
-                        print(noora.format(
-                            "\nUsing \(.primary("SwiftCardano")) to generate stake address keys from mnemonics...\n")
-                        )
+                // Set together with the payment keys, above.
+                let manager = mnemonicKeys!
+                let stakePath = DerivationPath(
+                    purpose: UInt32(hwRootPath)!,
+                    account: UInt32(subAccount!),
+                    role: .stake,
+                    index: UInt32(index!)
+                )
 
-                        let km = try MnemonicKeyManager(mnemonic: mnemonics!)
-                        let stakePath = DerivationPath(
-                            purpose: UInt32(hwRootPath)!,
-                            account: UInt32(subAccount!),
-                            role: .stake,
-                            index: UInt32(index!)
-                        )
+                let stakeSkeyType = try await manager.stakeSigningKeyType(at: stakePath)
+                try stakeSkeyType.save(to: stakeSKey.string)
 
-                        let stakeSkeyType = try await km.stakeSigningKeyType(at: stakePath)
-                        try stakeSkeyType.save(to: stakeSKey.string)
+                let _stakeVKey = try await manager.stakeVerificationKey(at: stakePath)
+                try _stakeVKey.save(to: stakeVKey.string)
 
-                        let _stakeVKey = try await km.stakeVerificationKey(at: stakePath)
-                        try _stakeVKey.save(to: stakeVKey.string)
+                print(noora.format(
+                    "\nKeys generated successfully from mnemonics.\n"
+                ))
 
-                        print(noora.format(
-                            "\nKeys generated successfully from mnemonics.\n"
-                        ))
-                }
-                
                 try await lockAndPrintStakeKeys()
             }
             else if keyGenMethod == .enc || keyGenMethod == .hybridEnc || keyGenMethod == .hybridMultiEnc {
@@ -762,10 +539,8 @@ extension GenerateMainCommand {
                     vkeyFile: stakeVKey
                 )
                 
-                var vkey = try TextEnvelope.load(from: paymentVKey.string)
-                vkey.description = "Stake Hardware Verification Key"
-                
-                let extraDescription = " (Account# \(subAccount!), Index# \(index!))"
+                // One stake key per account: the path above always ends in 2/0.
+                let extraDescription = " (Account# \(subAccount!), Index# 0)"
                 
                 try await lockAndPrintStakeKeys(
                     prefix: multiSigPrefix, extraDescription: extraDescription

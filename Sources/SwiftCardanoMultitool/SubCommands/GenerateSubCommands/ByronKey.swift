@@ -24,7 +24,7 @@ extension GenerateMainCommand {
         @Option(name: [.short, .long], help: "Output file prefix — produces <name>.byron.skey, <name>.byron.vkey, <name>.byron.mnemonics.", completion: .fileStems)
         var name: String? = nil
 
-        @Option(name: .long, help: "Existing BIP-39 mnemonic. If omitted, a new one is generated.")
+        @Option(name: .long, help: MnemonicUtils.optionHelp)
         var mnemonics: String? = nil
 
         @Option(name: .long, help: "Mnemonic language for newly generated phrases.")
@@ -32,6 +32,10 @@ extension GenerateMainCommand {
 
         @Option(name: .long, help: "Word count for newly generated mnemonics.")
         var wordCount: WordCount = .twentyFour
+
+        mutating func validate() throws {
+            try MnemonicUtils.validate(mnemonics)
+        }
 
         mutating func wizard() async throws {
             name = noora.textPrompt(
@@ -62,30 +66,27 @@ extension GenerateMainCommand {
             try await FileUtils.checkFile(skey)
             try await FileUtils.checkFile(vkey)
 
-            let phrase: String
-            if let existing = mnemonics, !existing.isEmpty {
-                phrase = existing
-            } else {
-                phrase = try HDWallet.generateMnemonic(
-                    language: language,
-                    wordCount: wordCount
-                ).joined(separator: " ")
-                print(noora.format("Generated mnemonic: \(.primary(phrase))"))
+            if mnemonics == nil {
+                try await FileUtils.checkFile(mnemonicsFile)
             }
-            let words = phrase.split(separator: " ").map(String.init)
+
+            let phrase = try MnemonicUtils.phrase(
+                supplied: mnemonics,
+                language: language,
+                wordCount: wordCount
+            )
 
             let bundle = try Signer.Keygen.byron(
-                mnemonic: words,
+                mnemonic: phrase.words,
                 variant: .daedalus
             )
 
+            // The phrase first: without it a new key could not be recovered.
+            if phrase.isNew {
+                try MnemonicUtils.save(phrase, to: mnemonicsFile)
+            }
             try bundle.signingKey.save(to: skey.string)
             try bundle.verificationKey.save(to: vkey.string)
-            if mnemonics == nil {
-                try await FileUtils.checkFile(mnemonicsFile)
-                try phrase.write(toFile: mnemonicsFile.string, atomically: true, encoding: .utf8)
-                try await FileUtils.fileLock(mnemonicsFile)
-            }
             try await FileUtils.fileLock(skey)
             try await FileUtils.fileLock(vkey)
 

@@ -138,6 +138,17 @@ extension DecryptionPasswordTests {
         #expect(FileManager.default.fileExists(atPath: live.path), "a running process keeps its folder")
     }
 
+    @Test("a decrypted key file is private and is gone after use")
+    func decryptedFolderIsPrivate() throws {
+        let folder = try DecryptedKeyFolder()
+        let file = try folder.write("secret", name: "key.skey")
+        let mode = try FileManager.default.attributesOfItem(atPath: file.string)[.posixPermissions] as? NSNumber
+        #expect(mode?.intValue == 0o600)
+        #expect(throws: SwiftCardanoMultitoolError.self) { _ = try folder.write("again", name: "key.skey") }
+        folder.remove()
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
     @Test("plain keys never need a password or a copy")
     func plainKeysPassThrough() async throws {
         let keys = try await KeyFolder.make()

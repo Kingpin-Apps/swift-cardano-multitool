@@ -223,28 +223,28 @@ struct NetworkDependableForNetworkTests {
 struct MultitoolConfigInitFromConfigTests {
 
     @Test("empty provider produces a config with mode defaulting to .auto")
-    func emptyProviderDefaultsMode() {
+    func emptyProviderDefaultsMode() throws {
         let provider = InMemoryProvider(name: "test", values: [:])
         let reader = ConfigReader(provider: provider)
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.mode == .auto)
         #expect(cfg.blockfrostProjectId == nil)
         #expect(cfg.koiosApiKey == nil)
     }
 
     @Test("explicit mode is read from the provider")
-    func modeReadFromProvider() {
+    func modeReadFromProvider() throws {
         let provider = InMemoryProvider(
             name: "test",
             values: ["mode": "online"]
         )
         let reader = ConfigReader(provider: provider)
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.mode == Mode.online)
     }
 
     @Test("blockfrost_project_id and koios_api_key are picked up")
-    func projectIdAndApiKey() {
+    func projectIdAndApiKey() throws {
         let provider = InMemoryProvider(
             name: "test",
             values: [
@@ -253,13 +253,13 @@ struct MultitoolConfigInitFromConfigTests {
             ]
         )
         let reader = ConfigReader(provider: provider)
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.blockfrostProjectId == "bf-test-123")
         #expect(cfg.koiosApiKey == "koios-test-key")
     }
 
     @Test("empty-string blockfrost_project_id / koios_api_key are treated as unset")
-    func emptyStringCredentialsTreatedAsNil() {
+    func emptyStringCredentialsTreatedAsNil() throws {
         let provider = InMemoryProvider(
             name: "test",
             values: [
@@ -268,7 +268,7 @@ struct MultitoolConfigInitFromConfigTests {
             ]
         )
         let reader = ConfigReader(provider: provider)
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.blockfrostProjectId == nil)
         #expect(cfg.koiosApiKey == nil)
     }
@@ -305,13 +305,13 @@ struct MultitoolConfigInitFromConfigTests {
     }
 
     @Test("token_meta_server.mainnet overrides the default mainnet URL")
-    func tokenMetaServerOverride() {
+    func tokenMetaServerOverride() throws {
         let provider = InMemoryProvider(
             name: "test",
             values: ["token_meta_server.mainnet": "https://custom.tokens.example.com/metadata/"]
         )
         let reader = ConfigReader(provider: provider)
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.tokenMetaServer.mainnet.absoluteString == "https://custom.tokens.example.com/metadata/")
     }
 }

@@ -14,6 +14,7 @@ extension VerifyMainCommand {
             abstract: "Verify a CIP-8 COSE_Sign1 signed message.",
             usage: """
             scm verify cip8 --cose-sign1 84582a… --cose-key a401…
+            scm verify cip8 --cose-sign1 84582a… --cose-key a401… --address addr1…
             """
         )
 
@@ -22,6 +23,9 @@ extension VerifyMainCommand {
 
         @Option(name: .customLong("cose-key"), help: "Hex-encoded COSE_Key (required when not embedded).")
         var coseKey: String? = nil
+
+        @Option(name: .long, help: "The address that must have signed (bech32 or an .addr file). Without it, any signer's valid signature passes; check the signing address in the output.")
+        var address: String? = nil
 
         @OptionGroup var output: SignerOutputOptions
 
@@ -44,14 +48,17 @@ extension VerifyMainCommand {
                 try await wizard()
             }
             let signed = SignedMessage(signature: coseSign1!, key: coseKey)
+            let expectedAddress = try address.map { try SignerUtils.resolveAddress($0) }
             let result = try Signer.CIP8.verify(signed)
             let rendered = try SignerUtils.renderVerificationResult(
                 result,
                 workMode: "verify-cip8",
-                format: output.format
+                format: output.format,
+                address: expectedAddress
             )
+            SignerUtils.noteSigner(result, format: output.format)
             try await SignerUtils.emit(rendered, to: output.outFile)
-            if !result.verified {
+            if !SignerUtils.isVerified(result, by: expectedAddress) {
                 throw ExitCode.failure
             }
         }

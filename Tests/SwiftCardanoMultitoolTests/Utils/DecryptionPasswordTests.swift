@@ -25,14 +25,12 @@ struct DecryptionPasswordTests {
         }
     }
 
-    @Test("rejects a weak environment password instead of falling back to a prompt")
-    func rejectsWeakEnvironmentPassword() async throws {
-        await withEnvPassword("short") {
-            // Assert the specific error: a fallthrough to the interactive prompt would also
-            // throw in a non-TTY test process, which would pass a looser expectation.
-            await #expect(throws: ExitCode.validationFailure) {
-                _ = try await PasswordUtils.getDecryptionPassword(prompt: "unused")
-            }
+    @Test("a file encrypted with a weak password elsewhere can still be decrypted")
+    func acceptsWeakEnvironmentPassword() async throws {
+        try await withEnvPassword("short") {
+            let (password, fromEnvironment) = try await PasswordUtils.getDecryptionPassword(prompt: "unused")
+            #expect(password == "short")
+            #expect(fromEnvironment)
         }
     }
 

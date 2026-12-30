@@ -185,9 +185,6 @@ public enum SignerUtils {
                 "signature": result.signature.toHex,
                 "publicKey": result.publicKey.toHex,
             ]
-            if includeSecret {
-                dict["secretKey"] = try keyToHex(signingKey)
-            }
             for (k, v) in extras { dict[k] = v }
             return try jsonString(dict)
         case .jsonExtended:
@@ -260,18 +257,38 @@ public enum SignerUtils {
         }
     }
 
+    /// Whether a CIP-8 / CIP-30 signature is good and, when `address` is given, was made by its
+    /// owner. Anyone can sign a message, so a good signature alone does not say who did.
+    public static func isVerified(
+        _ result: SwiftCardanoCIPs.VerificationResult,
+        by address: Address?
+    ) -> Bool {
+        result.verified && (address == nil || address == result.signingAddress)
+    }
+
+    /// Say on standard error who signed, where it does not disturb a script that reads the result.
+    static func noteSigner(_ result: SwiftCardanoCIPs.VerificationResult, format: SignerOutputFormat) {
+        guard format == .plain else { return }
+        FileHandle.standardError.write(Data("Signing address: \(result.signingAddress.description)\n".utf8))
+    }
+
     /// Serialize a CIP-8 / CIP-30 verification result.
+    /// - Parameter address: The address that must have signed, if the caller named one.
     public static func renderVerificationResult(
         _ result: SwiftCardanoCIPs.VerificationResult,
         workMode: String,
-        format: SignerOutputFormat
+        format: SignerOutputFormat,
+        address: Address? = nil
     ) throws -> String {
-        let valid = result.verified ? "true" : "false"
+        let valid = isVerified(result, by: address) ? "true" : "false"
         switch format {
         case .plain:
             return valid
         case .json:
-            return try jsonString(["result": valid])
+            return try jsonString([
+                "result": valid,
+                "signingAddress": result.signingAddress.description,
+            ])
         case .jsonExtended:
             return try jsonString([
                 "workMode": workMode,
