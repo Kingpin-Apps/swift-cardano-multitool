@@ -378,7 +378,7 @@ extension GenerateMainCommand {
                     }
                 } catch {
                     noora.warning(.alert(
-                        "Could not generate pool IDs from cold verification key: \(error.localizedDescription)"
+                        "Could not generate pool IDs from cold verification key: \(displaySafe(error))"
                     ))
                 }
             }
@@ -673,7 +673,7 @@ extension GenerateMainCommand {
             } catch {
                 noora.warning(.alert(
                     "Could not fetch registered parameters for \((try? poolOperator.toBech32()) ?? "the pool").",
-                    takeaway: "The pool may not be registered yet. \(error.localizedDescription)"
+                    takeaway: "The pool may not be registered yet. \(displaySafe(error))"
                 ))
                 return false
             }

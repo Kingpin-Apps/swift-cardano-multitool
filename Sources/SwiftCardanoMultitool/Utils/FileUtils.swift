@@ -367,15 +367,10 @@ public struct FileUtils {
     ///   - path: Destination file path.
     /// - Throws: Network or I/O errors; `URLError.badServerResponse` for non-2xx HTTP codes.
     public static func downloadFile(_ url: URL, to path: FilePath) async throws {
-        // Download the data using URLSession's modern async API
-        let (data, response) = try await URLSession.shared.data(from: url)
-        
-        // Verify the response is successful
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        
+        // The caller chose the URL, so it may be on a private network.
+        let data = try await RemoteFetch.data(
+            from: url, maxBytes: 500_000_000, timeout: 600, allowPrivateHosts: true)
+
         // Write the data to the file path
         try data.write(to: URL(fileURLWithPath: path.string), options: .atomic)
     }

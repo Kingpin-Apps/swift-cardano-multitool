@@ -199,6 +199,12 @@ public struct KESUtils {
         // it forked to Shelley, so the configured transition epoch places it, as the
         // SPO scripts do. Worked in whole milliseconds.
         guard let byronGenesis = genesisParameters.byronGenesis else {
+            // A transition epoch of 0 says that the chain never had a Byron era.
+            if byronToShelleyEpochTransition == 0, let length = Self.milliseconds(slotLength), length > 0,
+               let slot = try SlotTimeline(systemStart: systemStart, slotLengthMilliseconds: length)
+                   .slot(atMilliseconds: currentMilliseconds) {
+                return Int(slot / slotsPerKesPeriod)
+            }
             throw KESError.missingGenesisParameter("byronGenesis")
         }
         guard let slotMilliseconds = Self.milliseconds(slotLength), slotMilliseconds > 0,

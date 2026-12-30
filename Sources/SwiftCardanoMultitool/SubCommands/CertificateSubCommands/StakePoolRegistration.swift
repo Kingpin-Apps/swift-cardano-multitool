@@ -371,7 +371,7 @@ extension CertificateMainCommand {
                     try relay.validate()
                 }
             } catch {
-                noora.error("One or more relays in the pool JSON are invalid: \(error)")
+                noora.error("One or more relays in the pool JSON are invalid: \(displaySafe(error))")
                 throw ExitCode.validationFailure
             }
             
@@ -835,7 +835,7 @@ extension CertificateMainCommand {
             } catch {
                 noora.error(.alert(
                     "Could not generate the pool registration certificate!",
-                    takeaways: ["\(error)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.failure
             }
@@ -1024,7 +1024,7 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
             spacedPrint("Pool ID is already on the chain, continuing with a \(.primary("Re-Registration")).")
             return false
         } catch {
-            lookupErrors.append("Pool lookup: \(error)")
+            lookupErrors.append("Pool lookup: \(displaySafe(error))")
         }
 
         // 2. The chain's list of registered pools
@@ -1038,7 +1038,7 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
             }
             return !alreadyRegistered
         } catch {
-            lookupErrors.append("Pool list: \(error)")
+            lookupErrors.append("Pool list: \(displaySafe(error))")
         }
 
         // 3. Can't tell from the chain: ask, never guess
@@ -1256,7 +1256,7 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
                 takeaways: [
                     "Only registered pools can be updated from on-chain parameters.",
                     "For a first registration, create a pool.json with \(.command("scm generate pool-json")).",
-                    "\(error.localizedDescription)"
+                    "\(displaySafe(error))"
                 ]
             ))
             throw ExitCode.failure
@@ -1325,7 +1325,7 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
         do {
             try draft.validate(minPoolCost: minPoolCost)
         } catch {
-            noora.error(.alert("The pool parameters are not valid.", takeaways: ["\(error.localizedDescription)"]))
+            noora.error(.alert("The pool parameters are not valid.", takeaways: ["\(displaySafe(error))"]))
             throw ExitCode.validationFailure
         }
 
@@ -1433,7 +1433,7 @@ extension CertificateMainCommand.StakePoolRegistrationCertificate {
         } catch {
             noora.error(.alert(
                 "Could not generate the pool registration certificate!",
-                takeaways: ["\(error)"]
+                takeaways: ["\(displaySafe(error))"]
             ))
             throw ExitCode.failure
         }

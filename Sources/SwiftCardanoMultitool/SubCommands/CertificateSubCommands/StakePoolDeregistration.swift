@@ -346,7 +346,7 @@ extension CertificateMainCommand {
             } catch {
                 noora.error(.alert(
                     "Could not generate the pool deregistration certificate!",
-                    takeaways: ["\(error)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.failure
             }

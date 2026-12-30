@@ -241,6 +241,7 @@ final class FetchDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable
     // The first reason to stop, also set by the deadline, so it needs the lock.
     private let lock = NSLock()
     private var failure: (any Error)?
+    private var isAnsweringRedirect = false
 
     init(sink: any FetchSink, maxBytes: Int, allowPrivateHosts: Bool) {
         self.sink = sink
@@ -275,8 +276,12 @@ final class FetchDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
 
     private func stop(_ task: URLSessionTask, _ error: any Error) {
-        lock.withLock { if failure == nil { failure = error } }
-        task.cancel()
+        // On Linux the program crashes when a task is cancelled before its redirect is answered.
+        let mustWait = lock.withLock {
+            if failure == nil { failure = error }
+            return isAnsweringRedirect
+        }
+        if !mustWait { task.cancel() }
     }
 
     func urlSession(
@@ -287,17 +292,23 @@ final class FetchDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable
         completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         redirects += 1
+        lock.withLock { isAnsweringRedirect = true }
         do {
             guard redirects <= RemoteFetch.maxRedirects else { throw RemoteFetchError.tooManyRedirects }
             if response.url?.scheme?.lowercased() == "https", request.url?.scheme?.lowercased() == "http" {
                 throw RemoteFetchError.insecureRedirect(request.url?.absoluteString ?? "")
             }
             try RemoteFetch.check(request.url, allowPrivateHosts: allowPrivateHosts)
-            completionHandler(request)
         } catch {
             stop(task, error)
-            completionHandler(nil)
         }
+        // The deadline or a cancelled caller may have stopped the fetch during the check.
+        completionHandler(lock.withLock { failure == nil } ? request : nil)
+        let stopped = lock.withLock {
+            isAnsweringRedirect = false
+            return failure != nil
+        }
+        if stopped { task.cancel() }
     }
 
     func urlSession(
@@ -336,7 +347,12 @@ final class FetchDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let reason = lock.withLock { failure } ?? error.map { RemoteFetchError.failed($0.localizedDescription) }
+        let reason = lock.withLock { failure } ?? error.map {
+            // The session has a limit for an idle connection, which can end just before the deadline.
+            ($0 as? URLError)?.code == .timedOut
+                ? RemoteFetchError.timedOut(seconds: Int(session.configuration.timeoutIntervalForRequest))
+                : .failed($0.localizedDescription)
+        }
         let body = Result { try sink.finish() }
         let result = reason.map { Result<Data, any Error>.failure($0) } ?? body
         continuation?.resume(with: result)

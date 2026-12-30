@@ -96,7 +96,7 @@ extension TransactionMainCommand {
                 reportedId = try await context.submitTx(tx: .transaction(tx))
             } catch {
                 noora.error(.alert(
-                    "Transaction submission failed. Error: \(error)",
+                    "Transaction submission failed. Error: \(displaySafe(error))",
                     takeaways: [
                         "Check the transaction: \(txFile?.string ?? txId)",
                         "Ensure the transaction is valid and signed correctly.",
@@ -117,7 +117,7 @@ extension TransactionMainCommand {
                 // which is not concurrency-safe under strict concurrency on Linux.
                 fflush(nil)
                 FileHandle.standardError.write(
-                    Data("Transaction submission failed: \(error)\n".utf8)
+                    Data("Transaction submission failed: \(displaySafe(error))\n".utf8)
                 )
                 throw ExitCode.failure
             }

@@ -50,5 +50,9 @@ extension String {
 /// The message of an error, safe to print. Errors often quote what a server sent.
 func displaySafe(_ error: any Error) -> String {
     let text = (error as? any LocalizedError)?.errorDescription ?? "\(error)"
-    return text.displaySafe()
+    // Tools write errors of several lines. Later lines are indented, so that none looks like
+    // a line that scm prints.
+    return text.split(separator: "\n", omittingEmptySubsequences: true)
+        .map { String($0).displaySafe() }
+        .joined(separator: "\n    ")
 }

@@ -83,7 +83,7 @@ final class LoopbackServer: @unchecked Sendable {
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         let flags: Int32 = 0
         #else
-        let flags = Int32(MSG_NOSIGNAL.rawValue)
+        let flags = Int32(MSG_NOSIGNAL)
         #endif
         var buffer = [UInt8](repeating: 0, count: 8192)
         let count = recv(client, &buffer, buffer.count, 0)

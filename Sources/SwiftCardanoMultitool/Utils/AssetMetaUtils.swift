@@ -124,7 +124,9 @@ enum AssetAttestation: Equatable {
     case invalid([String])
 
     init(_ entry: GoguenRegistryEntry, subject: String) {
-        var problems = entry.validate(options: .lenient).map(\.description)
+        var problems = entry.validate(options: .lenient)
+            .filter { $0 != .missingPolicy }  // reported as `unknownSigners` below
+            .map(\.description)
         if let entrySubject = entry.subject, entrySubject.value.lowercased() != subject.lowercased() {
             problems.append("The entry is for another subject: \(entrySubject.value)")
         }

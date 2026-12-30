@@ -56,6 +56,8 @@ struct InterruptedRunTests {
             process.environment = [
                 "HOME": folder.url.path, "CFFIXED_USER_HOME": folder.url.path, "PATH": "/usr/bin:/bin",
                 "CARDANO_MULTITOOL_CONFIG": folder.path("scm.toml").string,
+                // Where this test looks for the key folders.
+                "TMPDIR": FileManager.default.temporaryDirectory.path,
             ]
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice

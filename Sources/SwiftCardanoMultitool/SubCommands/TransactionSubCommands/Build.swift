@@ -307,7 +307,7 @@ extension TransactionMainCommand {
                         }
                     } catch {
                         noora.warning(.alert(
-                            "Could not fetch UTxOs: \(error)",
+                            "Could not fetch UTxOs: \(displaySafe(error))",
                             takeaway: "Check your node/endpoint configuration in scm settings."
                         ))
                     }

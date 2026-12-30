@@ -333,7 +333,7 @@ func downloadPoolMetadataHash(url: String) async throws -> String {
     guard let requestURL = URL(string: url) else {
         throw SwiftCardanoMultitoolError.valueError("Invalid metadata URL: \(url)")
     }
-    let (data, _) = try await URLSession.shared.data(from: requestURL)
+    let data = try await RemoteFetch.data(from: requestURL, maxBytes: 512)
     return try poolMetadataHash(of: data)
 }
 

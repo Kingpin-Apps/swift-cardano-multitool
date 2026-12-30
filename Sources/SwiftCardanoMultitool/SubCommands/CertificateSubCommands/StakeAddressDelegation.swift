@@ -134,7 +134,7 @@ extension CertificateMainCommand {
             } catch {
                 noora.error(.alert(
                     "Output file already exists: \(outFile.string)",
-                    takeaways: ["\(error.localizedDescription)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.validationFailure
             }
@@ -187,7 +187,7 @@ extension CertificateMainCommand {
                         noora.error(.alert(
                             "Failed to generate stake delegation certificate.",
                             takeaways: [
-                                "Error: \(error.localizedDescription)",
+                                "Error: \(displaySafe(error))",
                                 "Ensure your cardano-cli supports Conway era governance commands.",
                                 "Verify the stake verification key file is valid.",
                                 "Verify the Pool identifier is correct.",
@@ -215,7 +215,7 @@ extension CertificateMainCommand {
                 noora.error(.alert(
                     "Could not write out the certificate file \(.primary("\(outFile.string)"))!",
                     takeaways: [
-                        "\(error)"
+                        "\(displaySafe(error))"
                     ]
                 ))
                 throw ExitCode.failure
@@ -293,8 +293,8 @@ extension CertificateMainCommand {
                         noora.info(.alert(
                             "Stake Pool Details:",
                             takeaways: [
-                                "Name: \(poolDetails.metaJson?.name ?? "N/A")",
-                                "Ticker: \(poolDetails.metaJson?.ticker ?? "N/A")",
+                                "Name: \((poolDetails.metaJson?.name ?? "N/A").displaySafe())",
+                                "Ticker: \((poolDetails.metaJson?.ticker ?? "N/A").displaySafe())",
                                 "Status: \(poolDetails.poolStatus!)",
                                 "Pledge: \(poolDetails.pledge ?? "N/A")",
                                 "Live Pledge: \(poolDetails.livePledge ?? "N/A")",
@@ -337,7 +337,7 @@ extension CertificateMainCommand {
                         // valid delegation — the node rejects a bad pool at submit.
                         noora.warning(.alert(
                             "Could not verify the pool against the on-chain stake pool list; proceeding anyway.",
-                            takeaway: "Error: \(error.localizedDescription)"
+                            takeaway: "Error: \(displaySafe(error))"
                         ))
                     }
                     

@@ -120,7 +120,7 @@ extension CertificateMainCommand {
             } catch {
                 noora.error(.alert(
                     "Output file already exists: \(outFile.string)",
-                    takeaways: ["\(error.localizedDescription)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.validationFailure
             }
@@ -252,7 +252,7 @@ extension CertificateMainCommand {
                 noora.error(.alert(
                     "Could not write out the certificate file \(.primary("\(outFile.string)"))!",
                     takeaways: [
-                        "\(error)"
+                        "\(displaySafe(error))"
                     ]
                 ))
                 throw ExitCode.failure
