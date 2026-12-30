@@ -41,6 +41,8 @@ extension CertificateMainCommand {
 
         // MARK: - TransactionCommandable Arguments
 
+        @OptionGroup var anchorOptions: AnchorCheckOptions
+
         @OptionGroup var transactionOptions: SharedTransactionOptions
 
         // MARK: - Validation
@@ -75,6 +77,15 @@ extension CertificateMainCommand {
             let anchor = try await getOptionalAnchor(purpose: "resignation")
 
             let config = try await MultitoolConfig.load()
+            if let anchor {
+                try await requireVerifiedAnchor(
+                    anchor,
+                    config: config,
+                    kind: .committeeMetadata,
+                    skip: anchorOptions.skipAnchorVerify,
+                    allowPrivateHosts: anchorOptions.fetchOptions.allowPrivateHosts
+                )
+            }
             let cardanoConfig = try getCardanoConfig(config: config)
             try await resolveAdaHandles(network: cardanoConfig.network)
             let context = try await getContext(config: config)
@@ -103,7 +114,7 @@ extension CertificateMainCommand {
             print(noora.format("\nGenerating committee cold key resignation certificate"))
             print(noora.format("  Cold: \(.primary(try coldCredential.id()))"))
             if let anchor = anchor {
-                print(noora.format("  Anchor URL:  \(.primary(anchor.anchorUrl.absoluteString))"))
+                print(noora.format("  Anchor URL:  \(.primary(anchor.anchorUrl.absoluteString.displaySafe()))"))
                 print(noora.format("  Anchor Hash: \(.primary(anchor.anchorDataHash.payload.toHex))"))
             }
 

@@ -27,8 +27,9 @@ extension GovernanceMainCommand {
             (with --submit) submits to the configured network.
 
             The voter role is inferred from the file extension; pass --voter-role to
-            override. An optional CIP-100 anchor (URL + 64-hex blake2b hash) is
-            verified by default before submission — use --skip-anchor-verify to bypass.
+            override. The command stops when the document of the optional CIP-100
+            anchor (URL + 64-hex blake2b hash) cannot be downloaded or has another
+            hash — use --skip-anchor-verify to continue without this check.
             """
         )
 
@@ -56,8 +57,7 @@ extension GovernanceMainCommand {
         @Option(name: .long, help: "Anchor blake2b-256 hash (64 hex chars). Required if --anchor-url is set.")
         var anchorHash: String?
 
-        @Flag(name: .long, help: "Skip download + blake2b + CIP-100 verification of the anchor.")
-        var skipAnchorVerify: Bool = false
+        @OptionGroup var anchorOptions: AnchorCheckOptions
 
         // MARK: - Output
 
@@ -181,7 +181,8 @@ extension GovernanceMainCommand {
                 voter: voter,
                 choice: choice.asCoreVote,
                 anchor: anchor,
-                skipAnchorVerify: skipAnchorVerify
+                skipAnchorVerify: anchorOptions.skipAnchorVerify,
+                allowPrivateHosts: anchorOptions.fetchOptions.allowPrivateHosts
             )
 
             var localOutFile = outFile

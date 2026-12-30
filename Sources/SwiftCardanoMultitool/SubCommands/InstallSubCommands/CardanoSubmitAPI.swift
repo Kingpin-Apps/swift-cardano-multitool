@@ -30,6 +30,8 @@ extension InstallMainCommand {
         )
         var image: String?
 
+        @OptionGroup var releaseOptions: ReleaseInstallOptions
+
         mutating func wizard() async throws {
             if method == nil {
                 let selected: InstallMethod = noora.singleChoicePrompt(
@@ -135,18 +137,21 @@ extension InstallMainCommand {
 
             spacedPrint("Found asset: \(.primary(asset.name)) from release \(.secondary(release.tagName))")
 
-            let _ = try await noora.progressStep(
+            let allowUnverified = releaseOptions.allowUnverified
+            let digest = try await noora.progressStep(
                 message: "Downloading and installing cardano-submit-api \(release.tagName)...",
                 successMessage: "cardano-submit-api \(release.tagName) installed to \(installDirURL.path)",
                 errorMessage: "Failed to install cardano-submit-api.",
                 showSpinner: true
             ) { _ in
-                let assetURL = URL(string: asset.browserDownloadUrl)!
-                let archivePath = try await downloadFile(from: assetURL)
-                defer { try? FileManager.default.removeItem(at: archivePath) }
-                try processDownloadedAsset(archivePath: archivePath, binaryName: "cardano-submit-api", installDir: installDirURL)
-                return installDirURL.path
+                try await installReleaseAsset(
+                    asset,
+                    binaryName: "cardano-submit-api",
+                    installDir: installDirURL,
+                    allowUnverified: allowUnverified
+                )
             }
+            reportReleaseDigest(digest, asset: asset)
 
             warnIfNotInPath(installDirURL)
         }

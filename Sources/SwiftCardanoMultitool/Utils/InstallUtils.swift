@@ -1,6 +1,8 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
 #endif
 import Dispatch
 import SystemPackage
@@ -60,11 +62,28 @@ struct GitHubRelease: Decodable, Sendable {
 struct GitHubAsset: Decodable, Sendable {
     let name: String
     let browserDownloadUrl: String
+    /// The digest GitHub computed when the asset was uploaded, as `sha256:<hex>`.
+    var digest: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case name
         case browserDownloadUrl = "browser_download_url"
+        case digest
     }
+
+    /// The SHA-256 digest in lowercase hex, when GitHub gives one.
+    var sha256: String? {
+        guard let digest = digest?.lowercased(), digest.hasPrefix("sha256:") else { return nil }
+        let hex = digest.dropFirst("sha256:".count)
+        guard hex.count == 64, hex.allSatisfy(\.isHexDigit) else { return nil }
+        return String(hex)
+    }
+}
+
+/// The option of every command that installs a release from GitHub.
+struct ReleaseInstallOptions: ParsableArguments {
+    @Flag(name: .long, help: "Install a release file even when GitHub gives no SHA-256 digest to check it with.")
+    var allowUnverified: Bool = false
 }
 
 // MARK: - Platform Detection
@@ -98,16 +117,24 @@ enum CurrentPlatform {
 /// Fetch the latest GitHub release for a given owner/repo.
 func fetchLatestRelease(owner: String, repo: String) async throws -> GitHubRelease {
     let url = URL(string: "https://api.github.com/repos/\(owner)/\(repo)/releases/latest")!
-    var request = URLRequest(url: url)
-    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-    request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+    let data: Data
+    do {
+        data = try await RemoteFetch.data(
+            from: url,
+            headers: ["Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"],
+            maxBytes: 20_000_000
+        )
+    } catch RemoteFetchError.status(let code) {
         throw SwiftCardanoMultitoolError.downloadFailed(url, "GitHub API returned HTTP \(code). Check rate limits or repo name.")
     }
-    return try JSONDecoder().decode(GitHubRelease.self, from: data)
+    let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+    // The names are only shown and matched, so make them safe once, here.
+    return GitHubRelease(
+        tagName: release.tagName.displaySafe(),
+        assets: release.assets.map {
+            GitHubAsset(name: $0.name.displaySafe(), browserDownloadUrl: $0.browserDownloadUrl, digest: $0.digest)
+        }
+    )
 }
 
 /// Find the best matching asset for the current platform and architecture.
@@ -136,16 +163,101 @@ func defaultInstallDirectory() -> URL {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
 }
 
-/// Download a remote file to a temp location, returning the local URL.
-func downloadFile(from url: URL) async throws -> URL {
-    let (downloadedURL, _) = try await URLSession.shared.download(from: url)
-    let destination = FileManager.default.temporaryDirectory
-        .appendingPathComponent(url.lastPathComponent)
-    if FileManager.default.fileExists(atPath: destination.path) {
-        try FileManager.default.removeItem(at: destination)
+/// Download a release asset, check it against its SHA-256 digest and install the binary in it.
+///
+/// Nothing in `installDir` changes unless the download is complete and has the digest.
+/// Returns the digest of the file that was installed.
+@discardableResult
+func installReleaseAsset(
+    _ asset: GitHubAsset,
+    binaryName: String,
+    installDir: URL,
+    allowUnverified: Bool,
+    allowPrivateHosts: Bool = false
+) async throws -> String {
+    guard let url = URL(string: asset.browserDownloadUrl) else {
+        throw SwiftCardanoMultitoolError.operationError("GitHub gave an invalid download address for \(asset.name).")
     }
-    try FileManager.default.moveItem(at: downloadedURL, to: destination)
-    return destination
+    // Decide this first: there is no reason to download a file that cannot be installed.
+    guard asset.sha256 != nil || allowUnverified else {
+        throw SwiftCardanoMultitoolError.operationError(
+            "GitHub gives no SHA-256 digest for \(asset.name), so the file cannot be checked. Pass --allow-unverified to install it anyway."
+        )
+    }
+
+    let archive = try await downloadFile(from: url, allowPrivateHosts: allowPrivateHosts)
+    defer { try? FileManager.default.removeItem(at: archive.deletingLastPathComponent()) }
+
+    let digest = try sha256(of: archive)
+    if let expected = asset.sha256, digest != expected {
+        throw SwiftCardanoMultitoolError.operationError(
+            "\(asset.name) was not installed: its SHA-256 digest is \(digest), but GitHub lists \(expected)."
+        )
+    }
+    try processDownloadedAsset(archivePath: archive, binaryName: binaryName, installDir: installDir)
+    return digest
+}
+
+/// Say which file was installed and whether it was checked.
+func reportReleaseDigest(_ digest: String, asset: GitHubAsset) {
+    if asset.sha256 != nil {
+        spacedPrint("SHA-256 \(.success("✓ matches the digest from GitHub")): \(.muted(digest))")
+    } else {
+        noora.warning(.alert(
+            "\(asset.name) was installed without a check, because of --allow-unverified.",
+            takeaway: "SHA-256: \(digest)"
+        ))
+    }
+}
+
+/// The SHA-256 digest of a file in lowercase hex, read in pieces.
+func sha256(of file: URL) throws -> String {
+    let handle = try FileHandle(forReadingFrom: file)
+    defer { try? handle.close() }
+    var hasher = SHA256()
+    while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+        hasher.update(data: chunk)
+    }
+    return Data(hasher.finalize()).toHex
+}
+
+/// A new folder in the temporary directory that only this user can read or change.
+func makePrivateTemporaryDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("scm-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(
+        at: directory,
+        withIntermediateDirectories: false,
+        attributes: [.posixPermissions: 0o700]
+    )
+    return directory
+}
+
+/// Download a release file, returning the local URL. The file is alone in a new private
+/// folder, which the caller removes.
+func downloadFile(from url: URL, allowPrivateHosts: Bool = false) async throws -> URL {
+    guard url.scheme?.lowercased() == "https" || allowPrivateHosts else {
+        throw SwiftCardanoMultitoolError.downloadFailed(url, "Release files are only downloaded over https.")
+    }
+    let name = url.lastPathComponent
+    guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else {
+        throw SwiftCardanoMultitoolError.downloadFailed(url, "The address names no file.")
+    }
+    let directory = try makePrivateTemporaryDirectory()
+    do {
+        let file = directory.appendingPathComponent(name)
+        try await RemoteFetch.download(
+            from: url,
+            to: file,
+            maxBytes: 4_000_000_000,
+            timeout: 3600,
+            allowPrivateHosts: allowPrivateHosts
+        )
+        return file
+    } catch {
+        try? FileManager.default.removeItem(at: directory)
+        throw error
+    }
 }
 
 /// Extract a .tar.gz, .tgz, .tar.bz2, or .zip archive into a destination directory.
@@ -200,12 +312,27 @@ func installBinary(named binaryName: String, from sourceDir: URL, to installDir:
         throw SwiftCardanoMultitoolError.fileNotFound(FilePath(sourceDir.appendingPathComponent(binaryName).path))
     }
 
-    let destination = installDir.appendingPathComponent(binaryName)
-    if fm.fileExists(atPath: destination.path) {
-        try fm.removeItem(at: destination)
+    try replaceBinary(at: installDir.appendingPathComponent(binaryName), with: source)
+}
+
+/// Put an executable copy of `source` at `destination`. The copy is complete before it takes
+/// the place of the old file, so a failure leaves the old one working.
+private func replaceBinary(at destination: URL, with source: URL) throws {
+    let fm = FileManager.default
+    let staged = destination.deletingLastPathComponent()
+        .appendingPathComponent(".\(destination.lastPathComponent)-\(UUID().uuidString)")
+    do {
+        try fm.copyItem(at: source, to: staged)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: staged.path)
+        guard rename(staged.path, destination.path) == 0 else {
+            throw SwiftCardanoMultitoolError.operationError(
+                "Could not replace \(destination.path): \(String(cString: strerror(errno)))"
+            )
+        }
+    } catch {
+        try? fm.removeItem(at: staged)
+        throw error
     }
-    try fm.copyItem(at: source, to: destination)
-    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
 }
 
 /// Process a downloaded asset: extract if it's an archive, otherwise treat it as a direct binary.
@@ -215,19 +342,14 @@ func processDownloadedAsset(archivePath: URL, binaryName: String, installDir: UR
 
     if name.hasSuffix(".tar.gz") || name.hasSuffix(".tgz")
         || name.hasSuffix(".tar.bz2") || name.hasSuffix(".zip") {
-        let extractDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let extractDir = try makePrivateTemporaryDirectory()
         defer { try? fm.removeItem(at: extractDir) }
         try extractArchive(at: archivePath, to: extractDir)
         try installBinary(named: binaryName, from: extractDir, to: installDir)
     } else {
         // Treat as a bare binary file
         try fm.createDirectory(at: installDir, withIntermediateDirectories: true)
-        let destination = installDir.appendingPathComponent(binaryName)
-        if fm.fileExists(atPath: destination.path) {
-            try fm.removeItem(at: destination)
-        }
-        try fm.copyItem(at: archivePath, to: destination)
-        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
+        try replaceBinary(at: installDir.appendingPathComponent(binaryName), with: archivePath)
     }
 }
 
@@ -260,21 +382,16 @@ func runForegroundProcess(
     if binary.hasPrefix("/") {
         execURL = URL(fileURLWithPath: binary)
     } else {
-        let which = Process()
-        which.executableURL = URL(fileURLWithPath: "/usr/bin/which")
-        which.arguments = [binary]
-        let pipe = Pipe()
-        which.standardOutput = pipe
-        which.standardError = Pipe()
-        try which.run()
-        which.waitUntilExit()
-        guard which.terminationStatus == 0 else {
+        let which = try await SystemProcessRunner().run(
+            URL(fileURLWithPath: "/usr/bin/which"),
+            arguments: [binary]
+        )
+        guard which.exitCode == 0 else {
             throw SwiftCardanoMultitoolError.operationError(
                 "'\(binary)' not found in PATH. Install it first with: scm install \(binary)"
             )
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let path = String(data: which.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !path.isEmpty else {
             throw SwiftCardanoMultitoolError.operationError("Could not resolve path for '\(binary)'")
         }

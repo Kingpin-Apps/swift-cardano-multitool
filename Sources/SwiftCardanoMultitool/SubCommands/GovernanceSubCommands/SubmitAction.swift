@@ -23,11 +23,17 @@ extension GovernanceMainCommand {
             builds + signs + submits a single transaction that registers the
             proposals on-chain. Deposit + return address are read directly from
             each action file — no additional flags needed.
+
+            Everything a file proposes is shown first. The command stops when the
+            document of an anchor cannot be downloaded or has another hash; pass
+            --skip-anchor-verify to continue without this check.
             """
         )
 
         @Option(name: .long, parsing: .upToNextOption, help: "Path to a .action file. Repeatable.")
         var actionFile: [FilePath] = []
+
+        @OptionGroup var anchorOptions: AnchorCheckOptions
 
         @OptionGroup var transactionOptions: SharedTransactionOptions
 
@@ -65,6 +71,8 @@ extension GovernanceMainCommand {
             var localOutFile = outFile
             try await runSubmitActionFiles(
                 actionFiles: actionFile,
+                skipAnchorVerify: anchorOptions.skipAnchorVerify,
+                allowPrivateHosts: anchorOptions.fetchOptions.allowPrivateHosts,
                 outFile: &localOutFile
             )
             outFile = localOutFile

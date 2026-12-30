@@ -114,7 +114,7 @@ extension QueryMainCommand {
                 }
             } catch {
                 noora.error(.alert(
-                    "Committee-member lookup failed: \(.danger("\(error)"))",
+                    "Committee-member lookup failed: \(.danger(displaySafe(error)))",
                     takeaways: [
                         "Backend in use: \(String(describing: type(of: context)))",
                         "BlockFrost does not implement committee-state queries — switch to Koios or cardano-cli mode.",

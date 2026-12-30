@@ -231,13 +231,13 @@ extension QueryMainCommand {
                 let header: TerminalText = "\(.primary("Entry \(index + 1) of \(rows.count)"))"
                 spacedPrint(header)
 
-                let poolId = row.poolIdBech32 ?? "—"
-                let poolStatus = row.poolStatus?.rawValue ?? "—"
-                let calidusId = row.calidusIdBech32 ?? "—"
-                let calidusPubKey = row.calidusPubKey ?? "—"
+                let poolId = (row.poolIdBech32 ?? "—").displaySafe()
+                let poolStatus = (row.poolStatus?.rawValue ?? "—").displaySafe()
+                let calidusId = (row.calidusIdBech32 ?? "—").displaySafe()
+                let calidusPubKey = (row.calidusPubKey ?? "—").displaySafe()
                 let nonce = wholeNumberString(row.calidusNonce)
                 let registered = row.registered.map { $0 ? "yes" : "no" } ?? "—"
-                let txHash = row.txHash ?? "—"
+                let txHash = (row.txHash ?? "—").displaySafe()
                 let epoch = row.epochNo.map { String($0) } ?? "—"
                 let blockHeight = wholeNumberString(row.blockHeight)
                 let blockTime = blockTimeString(row.blockTime)

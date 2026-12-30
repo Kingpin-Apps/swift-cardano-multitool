@@ -56,7 +56,7 @@ extension HashMainCommand {
                 // Parse first so both tools reject unsupported files the same way.
                 result = try HashUtils.scriptHash(scriptFile: path)
             } catch {
-                noora.error(.alert("Could not hash the script.", takeaways: ["\(error.localizedDescription)"]))
+                noora.error(.alert("Could not hash the script.", takeaways: ["\(displaySafe(error))"]))
                 throw ExitCode.failure
             }
 
@@ -143,7 +143,7 @@ extension HashMainCommand {
                         hash = try HashUtils.genesisFileHash(path)
                 }
             } catch {
-                noora.error(.alert("Could not hash the genesis file.", takeaways: ["\(error.localizedDescription)"]))
+                noora.error(.alert("Could not hash the genesis file.", takeaways: ["\(displaySafe(error))"]))
                 throw ExitCode.failure
             }
 

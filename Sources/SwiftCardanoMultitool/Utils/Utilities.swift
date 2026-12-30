@@ -15,6 +15,16 @@ func formatPrint(_ text: TerminalText) {
     print(noora.format(text))
 }
 
+extension FixedWidthInteger {
+    /// The sum, or the largest or smallest value when it does not fit. For totals of numbers
+    /// that come from a provider or a file, where `+` would stop the program.
+    func addingClamped(_ other: Self) -> Self {
+        let (sum, overflow) = addingReportingOverflow(other)
+        guard overflow else { return sum }
+        return other < 0 ? .min : .max
+    }
+}
+
 public func lovelaceToAda(_ lovelace: UInt64) -> Double {
     return Double(lovelace) / 1_000_000.0
 }

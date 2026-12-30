@@ -16,6 +16,12 @@ The interactive wizard for each tool asks for:
 - Version (latest or a specific tag)
 - Installation directory (default: `~/.local/bin`)
 
+## Verification
+
+Each release file is compared with the SHA-256 digest that GitHub publishes for it, and the digest is printed. A file with another digest is never installed. A release without a digest is refused; `--allow-unverified` installs it anyway.
+
+The digest comes from the same place as the file, so it catches a damaged or replaced download, not a compromised project. For container images, pass `--image` with a tag or a digest to pin what is pulled.
+
 ## Subcommands
 
 ### cardano-node

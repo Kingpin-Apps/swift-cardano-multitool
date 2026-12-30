@@ -94,7 +94,7 @@ struct TextView: Sendable {
         func style(_ text: TerminalText) -> String {
             colored ? noora.format(text) : text.plain()
         }
-        lines.append(style("\(.primary("━━━ \(title) ━━━"))"))
+        lines.append(style("\(.primary("━━━ \(title.displaySafe()) ━━━"))"))
         lines.append("")
         var header = DecodedObject()
         header.add("Type", type)
@@ -104,7 +104,7 @@ struct TextView: Sendable {
         TextViewFormat.render(decoded, indent: 0, into: &lines, style: style)
         for note in notes {
             lines.append("")
-            lines.append(style("\(.muted(note))"))
+            lines.append(style("\(.muted(note.displaySafe(keepingNewlines: true)))"))
         }
         if let cborHex {
             lines.append("")
@@ -116,7 +116,7 @@ struct TextView: Sendable {
             lines.append("")
             lines.append(style("\(.primary("━━━ CBOR Diagnostic ━━━"))"))
             lines.append("")
-            lines.append(cborDiagnostic)
+            lines.append(cborDiagnostic.displaySafe(keepingNewlines: true))
         }
         return lines.joined(separator: "\n")
     }
@@ -133,23 +133,25 @@ enum TextViewFormat {
         let pad = String(repeating: " ", count: indent)
         let width = object.entries
             .filter { isScalar($0.value) }
-            .map { $0.label.count }
+            .map { $0.label.displaySafe().count }
             .max() ?? 0
 
         for entry in object.entries {
+            // Labels can come from the file too, as map keys.
+            let name = entry.label.displaySafe()
             switch entry.value {
                 case .object(let child):
-                    lines.append(pad + entry.label + ":")
+                    lines.append(pad + name + ":")
                     if child.entries.isEmpty {
                         lines.append(pad + "  " + style("\(.muted("None"))"))
                     } else {
                         render(child, indent: indent + 2, into: &lines, style: style)
                     }
                 case .array(let items):
-                    lines.append(pad + entry.label + ":" + (items.isEmpty ? " " + style("\(.muted("None"))") : ""))
+                    lines.append(pad + name + ":" + (items.isEmpty ? " " + style("\(.muted("None"))") : ""))
                     renderItems(items, indent: indent + 2, into: &lines, style: style)
                 default:
-                    let label = (entry.label + ":").padding(toLength: width + 2, withPad: " ", startingAt: 0)
+                    let label = (name + ":").padding(toLength: width + 2, withPad: " ", startingAt: 0)
                     lines.append(pad + label + scalarText(entry.value, style: style))
             }
         }
@@ -185,7 +187,7 @@ enum TextViewFormat {
 
     private static func scalarText(_ value: DecodedValue, style: (TerminalText) -> String) -> String {
         switch value {
-            case .string(let text): return style("\(.primary(text))")
+            case .string(let text): return style("\(.primary(text.displaySafe()))")
             case .number(let text): return style("\(.primary(text))")
             case .bool(let flag): return style("\(.primary(flag ? "Yes" : "No"))")
             case .null: return style("\(.muted("None"))")
@@ -223,7 +225,9 @@ enum TextViewFormat {
                 case "\n": escaped += "\\n"
                 case "\r": escaped += "\\r"
                 case "\t": escaped += "\\t"
-                case let s where s.value < 0x20: escaped += String(format: "\\u%04x", s.value)
+                // The JSON is printed too, so escape everything a terminal could act on.
+                case let s where String(s).displaySafe() != String(s):
+                    for unit in String(s).utf16 { escaped += String(format: "\\u%04x", unit) }
                 default: escaped.unicodeScalars.append(scalar)
             }
         }

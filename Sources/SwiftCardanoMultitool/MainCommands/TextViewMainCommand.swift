@@ -92,7 +92,7 @@ struct TextViewMainCommand: AsyncParsableCommand {
         do {
             view = try decoder.view(fileData: data, source: path.lastComponent?.string ?? path.string)
         } catch {
-            noora.error(.alert("Could not decode \(path.string).", takeaways: ["\(error.localizedDescription)"]))
+            noora.error(.alert("Could not decode \(path.string).", takeaways: ["\(displaySafe(error))"]))
             throw ExitCode.failure
         }
 

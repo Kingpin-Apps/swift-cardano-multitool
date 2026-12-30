@@ -30,6 +30,8 @@ extension InstallMainCommand {
         )
         var image: String?
 
+        @OptionGroup var releaseOptions: ReleaseInstallOptions
+
         private static let officialImage = "cardanofoundation/cardano-wallet"
 
         mutating func wizard() async throws {
@@ -125,18 +127,21 @@ extension InstallMainCommand {
 
             spacedPrint("Found asset: \(.primary(asset.name)) from release \(.secondary(release.tagName))")
 
-            let _ = try await noora.progressStep(
+            let allowUnverified = releaseOptions.allowUnverified
+            let digest = try await noora.progressStep(
                 message: "Downloading and installing cardano-wallet \(release.tagName)...",
                 successMessage: "cardano-wallet \(release.tagName) installed to \(installDirURL.path)",
                 errorMessage: "Failed to install cardano-wallet.",
                 showSpinner: true
             ) { _ in
-                let assetURL = URL(string: asset.browserDownloadUrl)!
-                let archivePath = try await downloadFile(from: assetURL)
-                defer { try? FileManager.default.removeItem(at: archivePath) }
-                try processDownloadedAsset(archivePath: archivePath, binaryName: "cardano-wallet", installDir: installDirURL)
-                return installDirURL.path
+                try await installReleaseAsset(
+                    asset,
+                    binaryName: "cardano-wallet",
+                    installDir: installDirURL,
+                    allowUnverified: allowUnverified
+                )
             }
+            reportReleaseDigest(digest, asset: asset)
 
             warnIfNotInPath(installDirURL)
         }

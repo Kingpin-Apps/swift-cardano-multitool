@@ -115,7 +115,7 @@ func withUTxORPC(
             try await context.lastBlockSlot()
         }
         // The base context may itself be unreachable; then there is nothing to compare.
-        if let baseSlot = try? await base.lastBlockSlot(), serverSlot + utxorpcMaxTipLag < baseSlot {
+        if let baseSlot = try? await base.lastBlockSlot(), baseSlot > serverSlot, baseSlot - serverSlot > utxorpcMaxTipLag {
             throw UTxORPCSkipReason.behind(serverSlot: serverSlot, baseSlot: baseSlot)
         }
         logger.info("Using UTxO RPC at \(url) in front of \(base.name).")
@@ -139,7 +139,7 @@ func withUTxORPC(
 
 private func warnUTxORPCSkipped(_ utxorpc: UTxORPCConfig, reason: String) {
     // gRPC error messages often end in a full stop already.
-    let reason = reason.hasSuffix(".") ? String(reason.dropLast()) : reason
+    let reason = (reason.hasSuffix(".") ? String(reason.dropLast()) : reason).displaySafe()
     noora.warning(
         .alert(
             "Not using UTxO RPC at \(.primary(utxorpc.url ?? "")): \(reason).",

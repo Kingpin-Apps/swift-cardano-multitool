@@ -515,7 +515,7 @@ scm governance cip129 encode --prefix drep --key-hash <56-hex>
 scm governance cip129 decode --id drep1...
 ```
 
-Any subcommand that accepts an anchor (`--anchor-url` + `--anchor-hash`) will download and blake2b-256 verify the CIP-100 document before broadcasting. Pass `--skip-anchor-verify` to bypass.
+Any subcommand that accepts an anchor (`--anchor-url` + `--anchor-hash`) downloads the document first and stops when it cannot be reached or has another blake2b-256 hash. The same goes for DRep registration and update, committee resignation, and every proposal passed to `submit-action`. Pass `--skip-anchor-verify` to continue without this check, or `--allow-private-hosts` when the document is on your own network. Proposals are shown in full before they are signed.
 
 ---
 
@@ -561,6 +561,8 @@ scm install ogmios             # WebSocket bridge for cardano-node
 scm install mithril            # Fast bootstrap via certified snapshots
 scm install completions        # Tab completion for scm in your shell
 ```
+
+Each downloaded release file is compared with the SHA-256 digest that GitHub publishes for it, and the digest is printed. A file with another digest is never installed. A release without a digest is refused unless you pass `--allow-unverified`.
 
 ---
 

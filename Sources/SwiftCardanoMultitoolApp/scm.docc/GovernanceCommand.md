@@ -11,7 +11,9 @@ scm governance <subcommand> [options]
 scm governance --help
 ```
 
-Each create-style subcommand can run with `--generate-only` to emit just a `.action` file (no transaction). `submit-action` then takes one or more such files and builds + signs + submits the proposal transaction. Any subcommand that accepts an anchor downloads and blake2b-256 hash-verifies the CIP-100 document before broadcasting — disable with `--skip-anchor-verify`.
+Each create-style subcommand can run with `--generate-only` to emit just a `.action` file (no transaction). `submit-action` then takes one or more such files and builds + signs + submits the proposal transaction. Any subcommand that accepts an anchor downloads its document first, and stops when the document cannot be reached or has another blake2b-256 hash. `--skip-anchor-verify` continues without this check. `new-constitution` checks the anchor of the constitution as well.
+
+Before signing, scm shows everything a proposal puts on chain, and warns when its deposit will not return to the stake address of the paying wallet.
 
 ## Voting
 
@@ -41,7 +43,8 @@ scm governance vote gov_action1xyz... yes \
 | `--voter-role` | Override the voter role inferred from the vkey filename. |
 | `--anchor-url` | Optional CIP-100 vote-rationale anchor URL. |
 | `--anchor-hash` | 64-hex anchor blake2b-256 hash (required if `--anchor-url` is set). Compute it with `scm hash anchor-data`. |
-| `--skip-anchor-verify` | Skip download + blake2b + CIP-100 verification of the anchor. |
+| `--skip-anchor-verify` | Continue without checking that the document can be downloaded and has its hash. |
+| `--allow-private-hosts` | Allow the anchor to be downloaded from a loopback, private or link-local address. |
 | `--ttl-extra` / `--ttl-override` / `--no-ttl` | Time to live: chain tip + extra slots (default: the configured `ttl_buffer`), an absolute slot, or no expiry. The wizard asks for this. |
 | `--no-sign` | Build without signing, e.g. when the voter key is offline. The unsigned transaction is kept for `scm transaction sign`. |
 | `--submit` | Broadcast the signed vote. Requires signing. |
@@ -106,15 +109,15 @@ Propose advancing the protocol to a new major version. Pass `--protocol-version 
 
 ### update-committee
 
-Propose adding or removing committee members and updating the voting threshold.
+Propose adding or removing committee members and updating the voting threshold. Each member can be named only once. The threshold is a fraction such as `2/3` or a decimal such as `0.67`, from 0 to 1.
 
 ### parameter-change
 
-Propose changes to one or more protocol parameters.
+Propose changes to one or more protocol parameters. A name in the JSON file that is not a protocol parameter, or a file that changes nothing, is an error.
 
 ### submit-action
 
-Submit one or more previously generated `.action` files in a single transaction. Deposit and return-stake-address are read directly from each action file.
+Submit one or more previously generated `.action` files in a single transaction. Deposit and return-stake-address are read directly from each action file. scm shows what each file proposes and checks its anchors; `--skip-anchor-verify` and `--allow-private-hosts` work as above.
 
 ```bash
 # Single action
@@ -165,5 +168,5 @@ scm governance cip129 decode --id drep1ygx...
 - A `.action` file produced with `--generate-only` is portable: it can be reviewed offline, signed under a separate identity, and submitted later with `submit-action`.
 - Compute an anchor hash with `scm hash anchor-data --file-text rationale.jsonld` (or `--url`), and check a hosted document against a hash with `--expected-hash`. See <doc:HashCommand>.
 - `scm text-view` shows a `.vote` or `.action` file field by field, including voters, governance action IDs and anchors. See <doc:TextViewCommand>.
-- Anchors are downloaded over HTTP(S) or IPFS — if the URL is unreachable, pass `--skip-anchor-verify` (at your own risk) or pre-fetch the document and rebuild the action against a local path.
+- Anchors are downloaded over HTTP(S) or IPFS (up to 2 MB) — if the URL is unreachable, pass `--skip-anchor-verify` (at your own risk) or pre-fetch the document and rebuild the action against a local path.
 - See <doc:SignCommand> for producing the CIP-100 author witnesses an anchor references, and <doc:CertificatesCommand> for the underlying DRep / CC certificates.

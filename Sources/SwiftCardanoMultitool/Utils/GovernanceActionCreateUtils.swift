@@ -89,10 +89,82 @@ struct GovernanceActionInputs {
     var deposit: UInt64
     let anchor: Anchor
     let skipAnchorVerify: Bool
+    var allowPrivateHosts = false
     let generateOnly: Bool
     /// Optional override for the emitted `.action` file path. When nil the executor derives
     /// `<fee-payment-name>_<type-slug>_<timestamp>.action` in the current directory.
     let actionOutFile: FilePath?
+}
+
+// MARK: - Payload checks
+
+/// Stop on a target that is named more than once. A withdrawal or committee action is a map
+/// from target to value, so the last value would silently replace the others.
+func checkPayloadTargets(_ payload: GovernanceActionPayload) throws {
+    switch payload {
+        case let .treasuryWithdrawal(withdrawals, _):
+            var seen = Set<Data>()
+            for entry in withdrawals where !seen.insert(entry.stakeAddress.toBytes()).inserted {
+                throw ValidationError("\(entry.stakeAddressBech32) receives more than one withdrawal. Give each address once, with the total amount.")
+            }
+        case let .updateCommittee(_, _, additions, removals):
+            var added = Set<CommitteeColdCredential>()
+            for entry in additions where !added.insert(entry.credential).inserted {
+                throw ValidationError("The committee member \(entry.hashHex) is added more than once.")
+            }
+            var removed = Set<CommitteeColdCredential>()
+            for credential in removals {
+                let hash = credential.credential.payload.toHex
+                guard removed.insert(credential).inserted else {
+                    throw ValidationError("The committee member \(hash) is removed more than once.")
+                }
+                guard !added.contains(credential) else {
+                    throw ValidationError("The committee member \(hash) is both added and removed.")
+                }
+            }
+        default:
+            break
+    }
+}
+
+/// The constitution's own anchor, which a new-constitution action puts on chain next to the
+/// anchor of the proposal.
+private func constitutionAnchor(url: String, hash: String) throws -> Anchor {
+    Anchor(anchorUrl: try Url(url), anchorDataHash: AnchorDataHash(payload: hash.hexStringToData))
+}
+
+// MARK: - Proposal review
+
+/// All that a proposal puts on chain, for the user to read before it is signed.
+func proposalText(_ proposal: ProposalProcedure, title: String, colored: Bool = true) throws -> String {
+    let style: (TerminalText) -> String = { colored ? noora.format($0) : $0.plain() }
+    var lines = [style("\(.primary("━━━ \(title.displaySafe()) ━━━"))"), ""]
+    TextViewFormat.render(try TextViewDecoder().proposal(proposal), indent: 0, into: &lines, style: style)
+    return lines.joined(separator: "\n")
+}
+
+/// Whether the deposit of a proposal goes back to the stake key of the paying address.
+func depositReturnsToPayer(_ rewardAccount: RewardAccount, payer: Address?) -> Bool {
+    guard let payer, let stakingPart = payer.stakingPart,
+          let own = try? Address(stakingPart: stakingPart, network: payer.network) else { return false }
+    return own.toBytes() == Data(rewardAccount)
+}
+
+private func warnAboutDepositReturn(_ rewardAccount: RewardAccount, deposit: UInt64, payer: Address?) {
+    guard !depositReturnsToPayer(rewardAccount, payer: payer) else { return }
+    let target = (try? Address(from: .bytes(Data(rewardAccount))).toBech32()) ?? Data(rewardAccount).toHex
+    noora.warning(.alert(
+        "The deposit of \(lovelaceToAdaString(deposit)) will not return to the paying address.",
+        takeaway: "It returns to \(.danger(target)). Make sure that you control this stake address."
+    ))
+}
+
+/// Lovelaces as the `Int` that the transaction builder takes.
+private func builderDeposit(_ deposit: UInt64) throws -> Int {
+    guard let value = Int(exactly: deposit) else {
+        throw ValidationError("The deposit of \(deposit) lovelaces is too large.")
+    }
+    return value
 }
 
 // MARK: - GovAction construction (SwiftCardano path)
@@ -101,6 +173,7 @@ struct GovernanceActionInputs {
 /// build path. Throws `ValidationError` when the payload references a missing previous action ID
 /// in cases where the CDDL model requires it.
 func buildGovAction(payload: GovernanceActionPayload) throws -> GovAction {
+    try checkPayloadTargets(payload)
     switch payload {
         case .infoAction:
             return .infoAction(InfoAction())
@@ -128,10 +201,10 @@ func buildGovAction(payload: GovernanceActionPayload) throws -> GovAction {
             guard let id = prevActionID else {
                 throw ValidationError("SwiftCardano build mode requires --prev-action-id for new-constitution actions. Pass --use-cardano-cli or supply --prev-action-id.")
             }
-            let url = try Url(urlStr)
-            let hashData = hashHex.hexStringToData
-            let anchor = Anchor(anchorUrl: url, anchorDataHash: AnchorDataHash(payload: hashData))
-            let constitution = Constitution(anchor: anchor, scriptHash: scriptHash)
+            let constitution = Constitution(
+                anchor: try constitutionAnchor(url: urlStr, hash: hashHex),
+                scriptHash: scriptHash
+            )
             return .newConstitution(NewConstitution(id: id, constitution: constitution))
 
         case let .hardForkInitiation(prevActionID, major, minor):
@@ -347,10 +420,14 @@ private func parameterChangeFlags(from update: ProtocolParamUpdate) throws -> [S
         || update.maxBlockExUnits != nil
         || update.poolVotingThresholds != nil
         || update.drepVotingThresholds != nil
+        || update.decentralizationConstant != nil
+        || update.extraEntropy != nil
+        || update.minUtxoValue != nil
     {
         throw ValidationError("""
         cardano-cli mode does not yet support setting cost models, execution prices, ex-units,
-        voting thresholds, or ref-script fees from a JSON protocol-param-update file.
+        voting thresholds, decentralizationConstant, extraEntropy or minUtxoValue from a
+        JSON protocol-param-update file.
         Re-run without --use-cardano-cli (SwiftCardano backend) to set these fields.
         """)
     }
@@ -362,17 +439,33 @@ private func parameterChangeFlags(from update: ProtocolParamUpdate) throws -> [S
 
 /// Decode a `ProtocolParamUpdate` from a JSON file. The JSON keys must match the struct's
 /// Codable conformance — see `ProtocolParamUpdate` in SwiftCardanoCore. Throws with a clear
-/// error message on malformed input.
+/// error message on malformed input, on a name that is not a parameter (the decoder would
+/// ignore it, and the proposal would lack that change), and on an update that changes nothing.
 func loadProtocolParamUpdate(from path: FilePath) throws -> ProtocolParamUpdate {
     guard FileManager.default.fileExists(atPath: path.string) else {
         throw ValidationError("Protocol param update file not found: \(path.string)")
     }
     let data = try Data(contentsOf: URL(fileURLWithPath: path.string))
+    let update: ProtocolParamUpdate
+    let names: Set<String>
     do {
-        return try JSONDecoder().decode(ProtocolParamUpdate.self, from: data)
+        update = try JSONDecoder().decode(ProtocolParamUpdate.self, from: data)
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        names = Set(object.filter { !($0.value is NSNull) }.keys)
     } catch {
-        throw ValidationError("Failed to decode \(path.string) as ProtocolParamUpdate: \(error)")
+        throw ValidationError("Failed to decode \(path.string) as ProtocolParamUpdate: \(displaySafe(error))")
     }
+
+    let parameters = Mirror(reflecting: update).children.filter { $0.label != nil }
+    let unknown = names.subtracting(parameters.compactMap(\.label)).sorted()
+    guard unknown.isEmpty else {
+        let list = unknown.map { $0.displaySafe() }.joined(separator: ", ")
+        throw ValidationError("\(path.string) has names that are not protocol parameters: \(list).")
+    }
+    guard !names.isEmpty else {
+        throw ValidationError("\(path.string) changes no protocol parameter.")
+    }
+    return update
 }
 
 // MARK: - Shared executor
@@ -408,9 +501,25 @@ extension TransactionSendable {
             transactionOptions.toAddress = feePaymentAddress
         }
 
+        try checkPayloadTargets(inputs.payload)
+
         // 1. Anchor verification (download + blake2b + CIP-100 sig).
-        if !inputs.skipAnchorVerify {
-            try await verifyAnchor(anchor: inputs.anchor, config: config, kind: .governanceAction)
+        try await requireVerifiedAnchor(
+            inputs.anchor,
+            config: config,
+            kind: .governanceAction,
+            skip: inputs.skipAnchorVerify,
+            allowPrivateHosts: inputs.allowPrivateHosts
+        )
+        if case let .newConstitution(_, url, hash, _) = inputs.payload {
+            spacedPrint("Checking the anchor of the constitution.")
+            try await requireVerifiedAnchor(
+                try constitutionAnchor(url: url, hash: hash),
+                config: config,
+                kind: .governanceAction,
+                skip: inputs.skipAnchorVerify,
+                allowPrivateHosts: inputs.allowPrivateHosts
+            )
         }
 
         // 2. Resolve the deposit-return stake address.
@@ -439,7 +548,7 @@ extension TransactionSendable {
             guard onChainDeposit > 0 else {
                 throw ValidationError("Could not read a positive govActionDeposit from protocol parameters. Pass --deposit to override.")
             }
-            resolvedDeposit = UInt64(onChainDeposit)
+            resolvedDeposit = onChainDeposit
         }
 
         // 4. Resolve action-file path.
@@ -449,6 +558,7 @@ extension TransactionSendable {
         let actionFile = inputs.actionOutFile ?? cwd.appending(actionFileName)
 
         // 5. Emit the .action file via the selected backend.
+        let procedure: ProposalProcedure
         if transactionOptions.useCardanoCLI {
             _ = try await generateActionFileViaCardanoCLI(
                 payload: inputs.payload,
@@ -458,9 +568,14 @@ extension TransactionSendable {
                 outFile: actionFile,
                 config: config
             )
+            do {
+                procedure = try ProposalProcedure.load(from: actionFile.string)
+            } catch {
+                throw ValidationError("Could not read the action file that cardano-cli wrote: \(displaySafe(error))")
+            }
         } else {
             let govAction = try buildGovAction(payload: inputs.payload)
-            let procedure = try ProposalProcedure(
+            procedure = try ProposalProcedure(
                 deposit: Coin(resolvedDeposit),
                 rewardAccount: rewardAccount,
                 govAction: govAction,
@@ -469,13 +584,14 @@ extension TransactionSendable {
             try procedure.save(to: actionFile.string, overwrite: true)
         }
 
-        spacedPrint("\n\(.primary("━━━ Governance Action: \(inputs.payload.type.name) ━━━"))\n")
+        print("\n" + (try proposalText(procedure, title: "Governance Action: \(inputs.payload.type.name)")) + "\n")
+        warnAboutDepositReturn(rewardAccount, deposit: resolvedDeposit, payer: feePaymentAddress.info.address)
         noora.info(.alert(
             "Action file: \(.primary(actionFile.string))",
             takeaways: [
                 "Deposit: \(resolvedDeposit) lovelace",
                 "Deposit-return stake address: \(depositReturnBech32)",
-                "Anchor URL: \(inputs.anchor.anchorUrl.absoluteString)",
+                "Anchor URL: \(inputs.anchor.anchorUrl.absoluteString.displaySafe())",
                 "Anchor hash: \(inputs.anchor.anchorDataHash.payload.toHex)",
                 "Build backend: \(transactionOptions.useCardanoCLI ? "cardano-cli" : "SwiftCardano")"
             ]
@@ -510,12 +626,11 @@ extension TransactionSendable {
         if transactionOptions.useCardanoCLI {
             extraBuildArgs.append(contentsOf: ["--proposal-file", FileUtils.absolutePath(actionFile).string])
         } else {
-            let govAction = try buildGovAction(payload: inputs.payload)
             try txBuilder.addProposal(
-                deposit: Int(resolvedDeposit),
-                rewardAccount: rewardAccount,
-                govAction: govAction,
-                anchor: inputs.anchor
+                deposit: try builderDeposit(procedure.deposit),
+                rewardAccount: procedure.rewardAccount,
+                govAction: procedure.govAction,
+                anchor: procedure.anchor
             )
         }
 
@@ -566,11 +681,13 @@ extension TransactionSendable {
         }
     }
 
-    /// Submit pre-built `.action` files. Loads each as a `ProposalProcedure` to discover deposit
-    /// + reward-account, then forwards to the shared transaction pipeline with one
+    /// Submit pre-built `.action` files. Loads each as a `ProposalProcedure`, shows what it
+    /// proposes and where its deposit goes back to, checks its anchors, then forwards to the shared transaction pipeline with one
     /// `--proposal-file <path>` per file. Mirrors `25b_regAction.sh`.
     mutating func runSubmitActionFiles(
         actionFiles: [FilePath],
+        skipAnchorVerify: Bool = false,
+        allowPrivateHosts: Bool = false,
         outFile: inout FilePath?
     ) async throws {
         guard !actionFiles.isEmpty else {
@@ -589,7 +706,7 @@ extension TransactionSendable {
             transactionOptions.toAddress = feePaymentAddress
         }
 
-        // Load each .action so we can display deposit + reward-account info.
+        // Load each .action so we can show and check what it proposes.
         var procedures: [ProposalProcedure] = []
         for file in actionFiles {
             guard FileManager.default.fileExists(atPath: file.string) else {
@@ -599,11 +716,18 @@ extension TransactionSendable {
                 let proc = try ProposalProcedure.load(from: file.string)
                 procedures.append(proc)
             } catch {
-                throw ValidationError("Could not load \(file.string) as a governance action: \(error)")
+                throw ValidationError("Could not load \(file.string) as a governance action: \(displaySafe(error))")
             }
         }
 
-        let totalDeposit = procedures.reduce(UInt64(0)) { $0 + UInt64($1.deposit) }
+        var totalDeposit: UInt64 = 0
+        for proc in procedures {
+            let (sum, overflow) = totalDeposit.addingReportingOverflow(proc.deposit)
+            guard !overflow else {
+                throw ValidationError("The deposits of the action files add up to more than any wallet can hold.")
+            }
+            totalDeposit = sum
+        }
         spacedPrint("\n\(.primary("━━━ Submit Governance Action(s) ━━━"))\n")
         noora.info(.alert(
             "Submitting \(.primary(String(actionFiles.count))) governance action file(s).",
@@ -612,6 +736,25 @@ extension TransactionSendable {
                 "Fee payer: \(feePaymentAddress.info.description)"
             ]
         ))
+
+        for (file, proc) in zip(actionFiles, procedures) {
+            print("\n" + (try proposalText(proc, title: file.lastComponent?.string ?? file.string)) + "\n")
+            warnAboutDepositReturn(proc.rewardAccount, deposit: proc.deposit, payer: feePaymentAddress.info.address)
+
+            var anchors = [proc.anchor]
+            if case .newConstitution(let new) = proc.govAction {
+                anchors.append(new.constitution.anchor)
+            }
+            for anchor in anchors {
+                try await requireVerifiedAnchor(
+                    anchor,
+                    config: config,
+                    kind: .governanceAction,
+                    skip: skipAnchorVerify,
+                    allowPrivateHosts: allowPrivateHosts
+                )
+            }
+        }
 
         // Context, params, UTxOs.
         let context = try await getContext(config: config)
@@ -640,7 +783,7 @@ extension TransactionSendable {
             // reconstruct addProposal calls directly.
             for proc in procedures {
                 try txBuilder.addProposal(
-                    deposit: Int(proc.deposit),
+                    deposit: try builderDeposit(proc.deposit),
                     rewardAccount: proc.rewardAccount,
                     govAction: proc.govAction,
                     anchor: proc.anchor
@@ -699,8 +842,10 @@ struct SharedGovernanceActionOptions: ParsableArguments {
     @Option(name: .long, help: "Anchor blake2b-256 hash (64 hex chars). Required if --anchor-url is set.")
     var anchorHash: String?
 
-    @Flag(name: .long, help: "Skip download + blake2b + CIP-100 verification of the anchor.")
+    @Flag(name: .long, help: "Continue without checking that the anchor's document can be downloaded and has its hash.")
     var skipAnchorVerify: Bool = false
+
+    @OptionGroup var fetchOptions: RemoteFetchOptions
 
     @Option(name: .long, help: "Stake address (or .stake.addr file) that receives the deposit back on rejection.")
     var depositReturnStakeAddress: StakeAddressInfo?
@@ -786,15 +931,34 @@ func parseUnitInterval(_ s: String) throws -> UnitInterval {
         else {
             throw ValidationError("Could not parse rational '\(s)' — expected numerator/denominator.")
         }
+        guard num <= den else {
+            throw ValidationError("'\(s)' is not a unit interval (must be 0…1).")
+        }
         return UnitInterval(numerator: num, denominator: den)
     }
-    // Plain decimal: convert to numerator over a fixed denominator.
-    guard let dec = Double(trimmed), dec >= 0, dec <= 1 else {
-        throw ValidationError("Could not parse '\(s)' as a unit interval (must be 0…1).")
+    // Plain decimal: read the digits, since a Double cannot hold values such as 0.29.
+    let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
+    let whole = parts.first ?? ""
+    let fraction = parts.count == 2 ? parts[1] : ""
+    let isDigits: (Substring) -> Bool = { $0.allSatisfy { ("0"..."9").contains($0) } }
+    guard parts.count <= 2, isDigits(whole), isDigits(fraction), !(whole.isEmpty && fraction.isEmpty) else {
+        throw ValidationError("Could not parse '\(s)' as a unit interval (a decimal such as 0.67, or a fraction such as 2/3).")
     }
-    let denom: UInt64 = 1_000_000
-    let num = UInt64(dec * Double(denom))
-    return UnitInterval(numerator: num, denominator: denom)
+    let significant = String(fraction.reversed().drop { $0 == "0" }.reversed())
+    guard significant.count <= 18 else {
+        throw ValidationError("'\(s)' has too many decimal places. Use a fraction such as 2/3.")
+    }
+    let digits = max(6, significant.count)
+    let denominator = (0..<digits).reduce(UInt64(1)) { value, _ in value * 10 }
+    let numerator = UInt64(significant.padding(toLength: digits, withPad: "0", startingAt: 0)) ?? 0
+    switch whole.drop(while: { $0 == "0" }) {
+        case "":
+            return UnitInterval(numerator: numerator, denominator: denominator)
+        case "1" where numerator == 0:
+            return UnitInterval(numerator: denominator, denominator: denominator)
+        default:
+            throw ValidationError("'\(s)' is not a unit interval (must be 0…1).")
+    }
 }
 
 /// Parse a governance action ID from a CLI string in any of the three accepted forms:

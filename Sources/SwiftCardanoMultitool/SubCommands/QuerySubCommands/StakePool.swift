@@ -173,7 +173,8 @@ extension QueryMainCommand {
             }
 
             // Calculate margin percentage
-            let marginDouble = Double(poolInfo.poolParams.margin.numerator) / Double(poolInfo.poolParams.margin.denominator)
+            let margin = poolInfo.poolParams.margin
+            let marginDouble = margin.denominator == 0 ? 0 : Double(margin.numerator) / Double(margin.denominator)
             let marginPct = String(format: "%.2f%%", marginDouble * 100.0)
 
             // Pool owners (always present but may be empty)
@@ -191,10 +192,10 @@ extension QueryMainCommand {
             var tableRows: [[TerminalText]] = []
             
             if let ticker = poolInfo.poolParams.poolMetadata?.ticker {
-                tableRows.append(["Ticker", "\(ticker)"])
+                tableRows.append(["Ticker", "\(ticker.displaySafe())"])
             }
             if let name = poolInfo.poolParams.poolMetadata?.name {
-                tableRows.append(["Name", "\(name)"])
+                tableRows.append(["Name", "\(name.displaySafe())"])
             }
             
             tableRows.append(["Pool Operator", "\(poolInfo.poolParams.poolOperator.payload.toHex)"])
@@ -228,12 +229,12 @@ extension QueryMainCommand {
             }
             
             if let desc = poolInfo.poolParams.poolMetadata?.desc {
-                tableRows.append(["Description", "\(desc)"])
+                tableRows.append(["Description", "\(desc.displaySafe())"])
             }
-            if let homepage = poolInfo.poolParams.poolMetadata?.homepage?.absoluteString {
+            if let homepage = poolInfo.poolParams.poolMetadata?.homepage?.absoluteString.displaySafe() {
                 tableRows.append(["Homepage", "\(.link(title: homepage, href: homepage))"])
             }
-            if let metaUrl = poolInfo.poolParams.poolMetadata?.url?.absoluteString {
+            if let metaUrl = poolInfo.poolParams.poolMetadata?.url?.absoluteString.displaySafe() {
                 tableRows.append(["Metadata URL", "\(.link(title: metaUrl, href: metaUrl))"])
             }
             if let metaHash = poolInfo.poolParams.poolMetadata?.poolMetadataHash?.payload.toHex {
@@ -256,7 +257,7 @@ extension QueryMainCommand {
                         if let dnsName = host.dnsName { parts.append("DNS (multi): \(dnsName)") }
                     }
                     if !parts.isEmpty {
-                        tableRows.append(["Relay \(index + 1)", "\(parts.joined(separator: ", "))"])
+                        tableRows.append(["Relay \(index + 1)", "\(parts.joined(separator: ", ").displaySafe())"])
                     }
                 }
             }

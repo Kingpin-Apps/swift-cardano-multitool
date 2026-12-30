@@ -53,7 +53,7 @@ public func govActionInfoSummary(
             spacedPrint("Status:          \(.danger("✗ Expired"))")
         case .none:
             // No terminal epoch yet → still alive on the chain awaiting votes.
-            if let expires = info.expiresAfter, Int(expires) < currentEpoch {
+            if let expires = info.expiresAfter, expires < UInt64(clamping: currentEpoch) {
                 spacedPrint("Status:          \(.danger("✗ Expired (no terminal epoch reported)"))")
             } else {
                 spacedPrint("Status:          \(.primary("⌛ In progress (awaiting votes)"))")
@@ -71,7 +71,7 @@ public func govActionInfoSummary(
     }
 
     if let expires = info.expiresAfter {
-        let styled: TerminalText = Int(expires) < currentEpoch
+        let styled: TerminalText = expires < UInt64(clamping: currentEpoch)
             ? "\(.danger("\(expires)"))"
             : "\(.success("\(expires)"))"
         spacedPrint("Expires After:   \(styled)")

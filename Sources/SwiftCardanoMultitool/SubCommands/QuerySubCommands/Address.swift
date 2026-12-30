@@ -86,7 +86,7 @@ extension QueryMainCommand {
                 } catch {
                     noora.error(
                         .alert(
-                            "Address can't be resolved. \(error)",
+                            "Address can't be resolved. \(displaySafe(error))",
                             takeaways: [
                                 "Ensure the adahandle is correct and try again.",
                                 "Filename may be wrong, or not a payment- or stake-address."

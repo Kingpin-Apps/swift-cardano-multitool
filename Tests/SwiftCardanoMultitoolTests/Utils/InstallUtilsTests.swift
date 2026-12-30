@@ -393,3 +393,86 @@ struct InstallUtilsGitHubReleaseDecodingTests {
         #expect(release.assets.isEmpty)
     }
 }
+
+// MARK: - Digest check
+
+@Suite("InstallUtils.installReleaseAsset")
+struct InstallReleaseAssetTests {
+    private let old = Data("old".utf8)
+    private let new = Data("new program".utf8)
+
+    /// Installs over an existing program and returns what is there afterwards.
+    private func install(
+        digest: String?,
+        status: String = "200 OK",
+        allowUnverified: Bool = false
+    ) async throws -> (error: (any Error)?, installed: Data, requests: Int) {
+        try await withTemporaryFolder { folder in
+            let program = folder.appendingPathComponent("tool")
+            try old.write(to: program)
+            let server = try LoopbackServer(["/tool-linux": .init(status: status, body: new)])
+            defer { server.stop() }
+            let asset = GitHubAsset(name: "tool-linux", browserDownloadUrl: server.url("/tool-linux"), digest: digest)
+            var failure: (any Error)?
+            do {
+                try await installReleaseAsset(
+                    asset, binaryName: "tool", installDir: folder,
+                    allowUnverified: allowUnverified, allowPrivateHosts: true
+                )
+            } catch {
+                failure = error
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["tool"])
+            return (failure, try Data(contentsOf: program), server.hits.count)
+        }
+    }
+
+    /// `printf 'new program' | sha256sum`
+    private let digest = "sha256:bed48b44066883c10714d14715a668ac482884f8aaf10d84bce58c6b88ffa8a9"
+
+    @Test("a file with the digest from GitHub is installed")
+    func matching() async throws {
+        let result = try await install(digest: digest)
+        #expect(result.error == nil)
+        #expect(result.installed == new)
+    }
+
+    @Test("a file with another digest is never installed", arguments: [true, false])
+    func mismatch(allowUnverified: Bool) async throws {
+        let result = try await install(digest: "sha256:" + String(repeating: "0", count: 64), allowUnverified: allowUnverified)
+        #expect(result.error != nil)
+        #expect(result.installed == old)
+    }
+
+    @Test("without a digest nothing is downloaded, unless --allow-unverified is given", arguments: [nil, "sha256:abc", "md5:00"])
+    func missing(_ digest: String?) async throws {
+        let refused = try await install(digest: digest)
+        #expect(refused.error?.localizedDescription.contains("--allow-unverified") == true)
+        #expect(refused.installed == old && refused.requests == 0)
+        let allowed = try await install(digest: digest, allowUnverified: true)
+        #expect(allowed.error == nil && allowed.installed == new)
+    }
+
+    @Test("an error page is not installed as the program")
+    func errorPage() async throws {
+        let result = try await install(digest: nil, status: "404 Not Found", allowUnverified: true)
+        #expect(result.error != nil)
+        #expect(result.installed == old)
+    }
+
+    @Test("release files are downloaded over https only")
+    func httpsOnly() async throws {
+        await #expect(throws: (any Error).self) {
+            try await downloadFile(from: try #require(URL(string: "http://1.1.1.1/tool")))
+        }
+    }
+
+    @Test("every download gets a private folder of its own")
+    func privateFolder() throws {
+        let folders = try [makePrivateTemporaryDirectory(), makePrivateTemporaryDirectory()]
+        defer { folders.forEach { try? FileManager.default.removeItem(at: $0) } }
+        #expect(folders[0] != folders[1])
+        let mode = try FileManager.default.attributesOfItem(atPath: folders[0].path)[.posixPermissions] as? Int
+        #expect(mode == 0o700)
+    }
+}

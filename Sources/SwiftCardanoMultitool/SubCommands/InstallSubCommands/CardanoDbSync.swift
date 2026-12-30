@@ -30,6 +30,8 @@ extension InstallMainCommand {
         )
         var image: String?
 
+        @OptionGroup var releaseOptions: ReleaseInstallOptions
+
         private static let officialImage = "ghcr.io/intersectmbo/cardano-db-sync"
 
         mutating func wizard() async throws {
@@ -138,18 +140,21 @@ extension InstallMainCommand {
 
             spacedPrint("Found asset: \(.primary(asset.name)) from release \(.secondary(release.tagName))")
 
-            let _ = try await noora.progressStep(
+            let allowUnverified = releaseOptions.allowUnverified
+            let digest = try await noora.progressStep(
                 message: "Downloading and installing cardano-db-sync \(release.tagName)...",
                 successMessage: "cardano-db-sync \(release.tagName) installed to \(installDirURL.path)",
                 errorMessage: "Failed to install cardano-db-sync.",
                 showSpinner: true
             ) { _ in
-                let assetURL = URL(string: asset.browserDownloadUrl)!
-                let archivePath = try await downloadFile(from: assetURL)
-                defer { try? FileManager.default.removeItem(at: archivePath) }
-                try processDownloadedAsset(archivePath: archivePath, binaryName: "cardano-db-sync", installDir: installDirURL)
-                return installDirURL.path
+                try await installReleaseAsset(
+                    asset,
+                    binaryName: "cardano-db-sync",
+                    installDir: installDirURL,
+                    allowUnverified: allowUnverified
+                )
             }
+            reportReleaseDigest(digest, asset: asset)
 
             warnIfNotInPath(installDirURL)
         }

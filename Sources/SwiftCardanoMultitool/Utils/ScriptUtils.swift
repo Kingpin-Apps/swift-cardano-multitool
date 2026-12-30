@@ -376,12 +376,12 @@ public func stakeAddressInfoSummary(
             noora.info(.alert(
                 "Delegated Stake Pool Details:",
                 takeaways: [
-                    "Name: \(poolDetails.metaJson?.name ?? "N/A")",
-                    "Ticker: \(poolDetails.metaJson?.ticker ?? "N/A")",
-                    "Status: \(poolDetails.poolStatus!)",
-                    "Pledge: \(poolDetails.pledge ?? "N/A")",
-                    "Live Pledge: \(poolDetails.livePledge ?? "N/A")",
-                    "Live Stake: \(poolDetails.liveStake ?? "N/A")",
+                    "Name: \((poolDetails.metaJson?.name ?? "N/A").displaySafe())",
+                    "Ticker: \((poolDetails.metaJson?.ticker ?? "N/A").displaySafe())",
+                    "Status: \(poolDetails.poolStatus.map { "\($0)" } ?? "N/A")",
+                    "Pledge: \((poolDetails.pledge ?? "N/A").displaySafe())",
+                    "Live Pledge: \((poolDetails.livePledge ?? "N/A").displaySafe())",
+                    "Live Stake: \((poolDetails.liveStake ?? "N/A").displaySafe())",
                     "Block Count: \(poolDetails.blockCount ?? 0)"
                 ]
             ))
@@ -460,7 +460,7 @@ public func stakeAddressInfoSummary(
                     // wants a typed pair, not the combined key). Reused as a general-purpose
                     // parser here despite the ArgumentParser-flavored name.
                     guard let govActionID = GovActionID(argument: key) else {
-                        return "\(.danger(key)) -> \(.primary("\(lovelaceToAdaString(value)) deposit (unparseable governance action ID)"))"
+                        return "\(.danger(key.displaySafe())) -> \(.primary("\(lovelaceToAdaString(value)) deposit (unparseable governance action ID)"))"
                     }
                     return "\(.primary(try govActionID.id())) -> \(.primary("\(lovelaceToAdaString(value)) deposit"))"
                 })
@@ -486,13 +486,13 @@ public func utxoSummary(
     )
     
     // Calculate total lovelaces
-    let totalLovelaces = utxos.reduce(0) { $0 + UInt64($1.output.amount.coin) }
+    let totalLovelaces = utxos.reduce(UInt64(0)) { $0.addingClamped(UInt64($1.output.amount.coin)) }
     
     // Collect all assets
     struct AssetInfo {
         let policyId: String
         let assetName: String
-        let amount: Int
+        let amount: String
         let assetType: AssetType
         
         enum AssetType {
@@ -625,7 +625,7 @@ public func utxoSummary(
                     let assetInfo = AssetInfo(
                         policyId: policyIdHex,
                         assetName: assetNameHex,
-                        amount: Int(assetAmount),
+                        amount: "\(assetAmount)",
                         assetType: assetType
                     )
                     allAssets.append(assetInfo)
@@ -715,12 +715,12 @@ public func utxoSummary(
                             .adaHandleVirtual(_),
                             .adaHandleReference(_),
                             .adaHandleCIP25(_):
-                        cellStyle = .accent("\(asset.assetType.displayName)")
+                        cellStyle = .accent(asset.assetType.displayName.displaySafe())
                         
                     case .standard:
                         let assetNameBytes = asset.assetName.hexStringToData
                         if let decoded = String(data: assetNameBytes, encoding: .utf8) {
-                            assetNameDisplay = decoded
+                            assetNameDisplay = decoded.displaySafe()
                         } else {
                             assetNameDisplay = asset.assetName
                         }

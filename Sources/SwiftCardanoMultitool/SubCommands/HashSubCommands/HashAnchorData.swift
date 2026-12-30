@@ -19,6 +19,9 @@ extension HashMainCommand {
             Equivalent to 'cardano-cli hash anchor-data'. Computes the blake2b-256 hash
             passed to --anchor-hash / --metadata-hash arguments. ipfs:// URLs are fetched
             through the gateway in IPFS_GATEWAY_URI (default https://ipfs.io/).
+            SwiftCardano limits downloads to 2 MB and refuses loopback, private and
+            link-local addresses unless --allow-private-hosts is given. cardano-cli
+            downloads by its own rules.
             With --expected-hash the command exits non-zero when the hashes differ.
             """
         )
@@ -34,6 +37,8 @@ extension HashMainCommand {
 
         @Option(name: .long, help: "A URL to the file to hash (HTTP(S) and IPFS only).")
         var url: String? = nil
+
+        @OptionGroup var fetchOptions: RemoteFetchOptions
 
         @Option(name: .customLong("expected-hash"), help: "Expected hash for the anchor data; fails when the computed hash differs.")
         var expectedHash: String? = nil
@@ -147,7 +152,7 @@ extension HashMainCommand {
                         hash = try HashUtils.anchorDataHash(try await loadData())
                 }
             } catch {
-                noora.error(.alert("Could not hash the anchor data.", takeaways: ["\(error.localizedDescription)"]))
+                noora.error(.alert("Could not hash the anchor data.", takeaways: ["\(displaySafe(error))"]))
                 throw ExitCode.failure
             }
 
@@ -196,7 +201,7 @@ extension HashMainCommand {
             if let url {
                 // Keep piped output to just the hash.
                 guard isatty(FileHandle.standardOutput.fileDescriptor) != 0 else {
-                    return try await HashUtils.downloadAnchorData(url)
+                    return try await HashUtils.downloadAnchorData(url, allowPrivateHosts: fetchOptions.allowPrivateHosts)
                 }
                 return try await noora.progressStep(
                     message: "Downloading anchor data...",
@@ -204,7 +209,7 @@ extension HashMainCommand {
                     errorMessage: "Failed to download the anchor data.",
                     showSpinner: true
                 ) { _ in
-                    try await HashUtils.downloadAnchorData(url)
+                    try await HashUtils.downloadAnchorData(url, allowPrivateHosts: fetchOptions.allowPrivateHosts)
                 }
             }
             throw SwiftCardanoMultitoolError.valueError("No anchor data provided.")

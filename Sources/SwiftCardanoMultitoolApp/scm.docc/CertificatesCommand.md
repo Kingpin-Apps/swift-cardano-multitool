@@ -197,7 +197,7 @@ scm certificate auth-committee-hot \
 
 ### resign-committee-cold
 
-Resign from the constitutional committee (`resign-cc-cold`). This permanently removes the associated cold key from the committee. An optional anchor can link the resignation to off-chain metadata.
+Resign from the constitutional committee (`resign-cc-cold`). This permanently removes the associated cold key from the committee. An optional anchor can link the resignation to off-chain metadata. The same anchor options apply as for `register-drep`.
 
 ```bash
 scm certificate resign-committee-cold \
@@ -211,6 +211,8 @@ All DRep subcommands take `--drep-credential` — a bech32 ID (`drep1...`), hex 
 ### register-drep
 
 Register as a Delegated Representative (`drep-reg`). The DRep deposit is required and deducted from the fee payment address. An optional anchor (URL + metadata hash) links the registration to off-chain CIP-100 metadata. Compute the metadata hash with `scm hash drep-metadata --drep-metadata-file myDRep.jsonld`; `scm hash drep-key` prints the DRep key hash and IDs.
+
+The document of an anchor is checked before anything is built: the command stops when it cannot be downloaded or has another hash. `--skip-anchor-verify` continues without this check, and `--allow-private-hosts` allows a document on your own network.
 
 ```bash
 scm certificate register-drep --drep-credential drep1...
@@ -226,7 +228,7 @@ scm certificate unregister-drep --drep-credential drep1...
 
 ### update-drep
 
-Update the metadata anchor of an already-registered DRep (`drep-update`).
+Update the metadata anchor of an already-registered DRep (`drep-update`). The same anchor options apply as for `register-drep`.
 
 ```bash
 scm certificate update-drep --drep-credential drep1...

@@ -75,6 +75,28 @@ struct GovernanceActionCreateUtilsTests {
         #expect(r.numerator == 500_000)
     }
 
+    @Test("parseUnitInterval keeps every digit of a decimal", arguments: [
+        ("0.000249", UInt64(249), UInt64(1_000_000)),
+        ("0.29", 290_000, 1_000_000),
+        ("0.0000009", 9, 10_000_000),
+        ("0.67000000000", 670_000, 1_000_000),
+        ("1.0", 1_000_000, 1_000_000),
+        ("1", 1_000_000, 1_000_000),
+        ("0", 0, 1_000_000),
+        (".5", 500_000, 1_000_000),
+    ])
+    func exactDecimal(_ text: String, numerator: UInt64, denominator: UInt64) throws {
+        let interval = try parseUnitInterval(text)
+        #expect(interval.numerator == numerator && interval.denominator == denominator)
+    }
+
+    @Test("parseUnitInterval rejects what is not between 0 and 1, or not exact", arguments: [
+        "3/2", "1.000001", "2", "", ".", "1/2/3", "1e-3", "0x1", "nan", "0.1234567890123456789",
+    ])
+    func rejectsOtherValues(_ text: String) {
+        #expect(throws: (any Error).self) { try parseUnitInterval(text) }
+    }
+
     @Test("parseUnitInterval rejects denominator 0")
     func rejectsZeroDenominator() {
         #expect(throws: (any Error).self) {
@@ -401,14 +423,31 @@ struct LoadProtocolParamUpdateTests {
         }
     }
 
-    @Test("decodes an empty JSON object as a no-op ProtocolParamUpdate")
-    func decodesEmptyObject() throws {
+    private func load(_ json: String) throws -> ProtocolParamUpdate {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let url = dir.appendingPathComponent("empty.json")
-        try Data("{}".utf8).write(to: url)
-        let update = try loadProtocolParamUpdate(from: FilePath(url.path))
-        // No assertions on field shapes — successful decode is the contract.
-        _ = update
+        let url = dir.appendingPathComponent("update.json")
+        try Data(json.utf8).write(to: url)
+        return try loadProtocolParamUpdate(from: FilePath(url.path))
+    }
+
+    @Test("reads the parameters it knows")
+    func readsKnownNames() throws {
+        let update = try load(#"{"minPoolCost":170000000,"minFeeRefScriptCoinsPerByte":[15,1],"keyDeposit":null}"#)
+        #expect(update.minPoolCost == 170_000_000)
+        #expect(update.minFeeRefScriptCoinsPerByte != nil)
+        #expect(update.keyDeposit == nil)
+    }
+
+    @Test("a misspelt parameter is an error that names it")
+    func rejectsUnknownNames() {
+        #expect {
+            try load(#"{"minPoolCost":170000000,"keyDeposits":5,"maxTxSize":99}"#)
+        } throws: { "\($0)".contains("keyDeposits, maxTxSize") && !"\($0)".contains("minPoolCost") }
+    }
+
+    @Test("an update without a value is an error", arguments: ["{}", #"{"keyDeposit":null}"#])
+    func rejectsEmptyUpdate(_ json: String) {
+        #expect(throws: (any Error).self) { try load(json) }
     }
 }
