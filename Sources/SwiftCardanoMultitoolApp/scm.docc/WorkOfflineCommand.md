@@ -79,7 +79,7 @@ Sync also embeds the current protocol parameters and chain tip. After syncing, c
 
 ### execute
 
-Submit a queued transaction from the transfer file. Run this on the **online** machine after the transaction was built and signed offline. The UTxO state is verified before submission.
+Submit a queued transaction from the transfer file. Run this on the **online** machine after the transaction was built and signed offline. The command shows what the transaction does — inputs, recipients, amounts, tokens, fee, certificates and withdrawals — read from the transaction itself, and checks that every input is still unspent. Names stored beside the transaction in the file are shown only as unverified labels.
 
 ```bash
 scm work-offline execute
@@ -89,6 +89,7 @@ scm work-offline execute --tx-index 1
 | Option | Description |
 |--------|-------------|
 | `--tx-index`, `-t` | Index of the queued transaction to execute (0-based, default: 0). |
+| `--yes`, `-y` | Submit without asking for confirmation. Required when there is no terminal to ask on. |
 | `--in-file`, `-i` | Path to the offline transfer file. |
 
 On success the transaction is removed from the queue and recorded in the transfer file's history.
@@ -108,7 +109,7 @@ scm work-offline attach --file stake-registration.cert
 
 ### extract
 
-Decode all embedded files from the transfer file and write them to a directory.
+Decode all embedded files from the transfer file and write them to a directory. Either every file is accepted or nothing is written: the command stops when a name is not a plain file name, when the content cannot be decoded, or when a file already exists. Links in the directory are never followed or replaced.
 
 ```bash
 scm work-offline extract --out-dir ./extracted
@@ -117,6 +118,7 @@ scm work-offline extract --out-dir ./extracted
 | Option | Description |
 |--------|-------------|
 | `--out-dir`, `-o` | Directory to extract files into (default: current directory). |
+| `--overwrite` | Replace files that already exist. A replaced file keeps its permissions. |
 | `--in-file`, `-i` | Path to the offline transfer file. |
 
 ### clear-tx
@@ -170,7 +172,7 @@ scm send lovelaces \
   --amount 5000000 \
   --to-address addr1... \
   --fee-payment-address owner.payment \
-  --submit
+  --submit --yes
 
 # 6. Copy the updated transfer file back to the USB drive
 cp offline-transfer.json /Volumes/USB/

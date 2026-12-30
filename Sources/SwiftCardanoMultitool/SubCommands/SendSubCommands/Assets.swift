@@ -192,7 +192,8 @@ extension SendMainCommand {
             let lovelaceInput = noora.textPrompt(
                 title: "ADA to Bundle",
                 prompt: "ADA/lovelace to bundle with the asset (e.g., 2 ADA, 2000000 lovelace; leave blank for protocol minimum):",
-                collapseOnAnswer: true
+                collapseOnAnswer: true,
+                validationRules: [AdaValidationRule(defaultUnit: .ada, allowsEmpty: true, error: "Enter an ADA or lovelace amount, or leave it blank. Use a point for decimals.")]
             ).trimmingCharacters(in: .whitespacesAndNewlines)
 
             if !lovelaceInput.isEmpty,

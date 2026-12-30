@@ -172,10 +172,11 @@ extension GenerateMainCommand {
                 description: "The percentage of rewards taken before distribution. 0.00=0%, 1.00=100%.",
                 collapseOnAnswer: true,
                 validationRules: [
-                    NonEmptyValidationRule(error: "Margin cannot be empty.")
+                    MarginValidationRule()
                 ]
             ).trimmingCharacters(in: .whitespacesAndNewlines)
-            let margin = Double(marginStr) ?? 0.0
+            let interval = PoolParamsFormat.parseMargin(marginStr)!
+            let margin = Double(interval.numerator) / Double(interval.denominator)
             
             return (pledge, cost, margin)
         }
@@ -681,6 +682,13 @@ extension GenerateMainCommand {
             let pool = try Pool.fromOnChain(draft: fetched, name: poolName, keys: keys)
             PoolParamsFormat.printSummary(fetched, title: "On-chain Pool Parameters", keys: keys)
             pool.printKeyFileReport()
+            let unconfirmed = unconfirmedProviderValues(in: fetched, original: fetched, keys: keys)
+            if !unconfirmed.isEmpty {
+                noora.warning(.alert(
+                    "These values come only from \(context.name). No local key file confirms them:\n\(unconfirmed.map { "  \($0.text)" }.joined(separator: "\n"))",
+                    takeaway: "Compare them with your own records before you register the pool with this file."
+                ))
+            }
 
             // Save the pool ID files so later commands pick up the pool automatically
             let cwd = FilePath(FileManager.default.currentDirectoryPath)

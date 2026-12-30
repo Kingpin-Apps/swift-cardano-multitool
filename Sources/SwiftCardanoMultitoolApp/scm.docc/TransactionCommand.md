@@ -54,11 +54,13 @@ scm transaction build \
 | `--out-file`, `-o` | Output filepath of the JSON transaction body. |
 | `--sign` | Sign the transaction after building (prompts for the signing keys). |
 | `--submit` | Sign and submit the transaction after building. |
-| `--yes` | With `--submit`, submit without asking for confirmation. |
+| `--yes` | With `--submit`, submit without asking for confirmation. Required when there is no terminal to ask on. |
 
 The wizard always asks for the time to live: chain tip plus extra slots (default 500, queried when the transaction is built), an absolute slot, or none so the transaction never expires. The wizard asks whether to sign the transaction, and only asks whether to submit it when you sign. When signing, it then prompts for the signing keys.
 
-For advanced Plutus script options (`--spending-tx-in-reference`, `--tx-in-script-file`, etc.), pass `--use-cardano-cli` (from `SharedTransactionOptions`) and any extra cardano-cli arguments through `--extra-args`.
+For advanced Plutus script options (`--spending-tx-in-reference`, `--tx-in-script-file`, etc.), pass `--use-cardano-cli` and any extra cardano-cli arguments through `--extra-args`.
+
+Without `--use-cardano-cli`, `build` supports outputs in lovelace, certificates, withdrawals, a treasury donation, metadata files, `--required-signer-hash` and the validity window. It refuses what only cardano-cli can build: tokens in outputs, `--mint`, `--required-signer`, collateral and reference inputs, `--script-invalid`, vote, proposal and auxiliary script files, `--json-metadata-detailed-schema`, `--out-canonical-cbor` and `--extra-args`. A value that cannot be read stops the command, and nothing is built.
 
 ### sign
 
@@ -81,7 +83,7 @@ scm transaction sign \
 | `--use-cardano-cli` | Delegate signing to cardano-cli instead of the native builder. |
 | `--no-save` | Don't write the signed transaction to disk. |
 | `--submit` | Broadcast the signed transaction immediately. |
-| `--yes` | With `--submit`, submit without asking for confirmation. |
+| `--yes` | With `--submit`, submit without asking for confirmation. Required when there is no terminal to ask on. |
 
 ### witness
 
@@ -108,7 +110,7 @@ scm transaction witness \
 | `--use-cardano-cli` | Create the witnesses with cardano-cli instead of SwiftCardano. |
 | `--no-save` | Print the witnesses instead of saving them. |
 | `--submit` | Assemble the transaction with these witnesses and submit it (only when they are all the witnesses it needs). |
-| `--yes` | With `--submit`, submit without asking for confirmation. |
+| `--yes` | With `--submit`, submit without asking for confirmation. Required when there is no terminal to ask on. |
 
 The wizard asks where to save each witness, with the default name below, and prints the `scm transaction assemble` command to finish the transaction.
 
@@ -153,9 +155,15 @@ scm transaction submit --cbor-hex 84a40081825820...
 ```
 
 `submit` asks for confirmation first. Pass `--yes` (`-y`) to skip the question,
-for example in scripts. When the output is piped, for example under `op run`,
-which masks secrets in the output, the question is asked on the terminal as a
-plain `[y/N]` line instead.
+for example in scripts: without a terminal to ask on, `submit` stops with an error
+unless `--yes` is given. When only the output is piped, the question is asked on the
+terminal as a plain `[y/N]` line instead.
+
+The transaction ID is computed from the transaction itself. If the provider answers
+with another ID, `submit` warns about it.
+
+In offline mode nothing is submitted: the transaction is saved to the offline transfer
+file, for `scm work-offline execute` on the online machine.
 
 On success, the transaction ID is printed, and linked to the configured blockchain
 explorer on networks that have one. A devnet has no public explorer, so the link is
@@ -264,7 +272,7 @@ scm transaction rewards-withdraw \
 | `--ttl-extra` / `--ttl-override` / `--no-ttl` | Time to live: chain tip + extra slots (default: the configured `ttl_buffer`), an absolute slot, or no expiry. The wizard asks for this. |
 | `--no-sign` | Build without signing, e.g. when the keys are offline. |
 | `--submit` | Broadcast the signed transaction. |
-| `--yes` | With `--submit`, submit without asking for confirmation. |
+| `--yes` | With `--submit`, submit without asking for confirmation. Required when there is no terminal to ask on. |
 
 The full available rewards balance is withdrawn automatically. The wizard shows the current rewards balance before proceeding.
 

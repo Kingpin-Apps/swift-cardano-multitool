@@ -52,8 +52,8 @@ extension SendMainCommand {
             if let amount {
                 let lowered = amount.lowercased()
                 if lowered != "min" {
-                    guard let n = UInt64(amount), n > 0 else {
-                        throw ValidationError("Amount must be 'min' or a positive integer (lovelaces), got '\(amount)'.")
+                    guard let n = AdaFormatter(defaultUnit: .lovelace).toLovelace(amount), n > 0 else {
+                        throw ValidationError("Amount must be 'min' or a positive integer (lovelaces), got '\(amount)'. \(StrictDecimal.hint)")
                     }
                 }
             }
@@ -152,7 +152,7 @@ extension SendMainCommand {
                 )
             } else {
                 guard let parsed = AdaFormatter(defaultUnit: .lovelace).toLovelace(amount), parsed > 0 else {
-                    noora.error(.alert("Invalid amount '\(amount)'. Must be 'min', or an ADA or lovelace amount."))
+                    noora.error(.alert("Invalid amount '\(amount)'. Must be 'min', or an ADA or lovelace amount. \(StrictDecimal.hint)"))
                     throw ExitCode.validationFailure
                 }
                 resolvedLovelace = parsed

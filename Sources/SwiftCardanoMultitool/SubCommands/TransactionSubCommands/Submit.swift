@@ -16,6 +16,7 @@ extension TransactionMainCommand {
             Submit a signed transaction to the Cardano network.
             You need to provide the file path to the transaction file.
             The transaction should be signed and valid before submission.
+            In offline mode the transaction is only saved to the offline transfer file.
             """
         )
         
@@ -28,7 +29,7 @@ extension TransactionMainCommand {
         @Option(name: .long, help: "Raw CBOR hex string of the transaction.")
         var cborHex: String?
 
-        @Flag(name: [.customShort("y"), .long], help: "Submit without asking for confirmation.")
+        @Flag(name: [.customShort("y"), .long], help: "Submit without asking for confirmation. Required when there is no terminal to ask on.")
         var yes = false
         
         // MARK: - Wizard
@@ -56,22 +57,31 @@ extension TransactionMainCommand {
                 try await wizard()
             }
             
-            guard let txFile = txFile else {
-                noora.error("Transaction file path is required.")
+            guard txFile != nil || cborHex != nil else {
+                noora.error("A transaction is required: pass --tx-file or --cbor-hex.")
                 throw ExitCode.validationFailure
             }
+            let tx = try resolveTransaction()
+            // The ID comes from the transaction itself, never from the provider's answer.
+            let txId = try tx.transactionBody.id.payload.toHex
             
             let config = try await MultitoolConfig.load()
             let context = try await getContext(config: config)
             try await printContextInfo(config: config, context: context)
             
-            // Non-interactive callers reach this point only by explicitly asking
-            // to submit (e.g. a txFile + the submit flow), so proceed without a
-            // prompt that would otherwise abort the process.
-            let confirm = confirmSubmission(
+            try await requireSameNetwork(
+                config: config,
+                context: context,
+                addresses: tx.transactionBody.outputs.map { ("output address", $0.address) }
+            )
+
+            let isOffline = context.type == .offline
+            let confirm = try confirmSubmission(
                 skip: yes,
-                question: "Submit this transaction to the network?",
-                description: "Please confirm if you would like to submit the transaction to the network."
+                question: isOffline
+                    ? "Save this transaction to the offline transfer file?"
+                    : "Submit this transaction to the network?",
+                description: "Transaction ID: \(txId)"
             )
             
             if !confirm {
@@ -79,38 +89,16 @@ extension TransactionMainCommand {
                 throw ExitCode.success
             }
             
-            spacedPrint("\nSubmitting transaction...")
+            spacedPrint(isOffline ? "\nSaving transaction..." : "\nSubmitting transaction...")
             
+            let reportedId: String
             do {
-                let tx = try resolveTransaction()
-                let txId = try await context.submitTx(tx: .transaction(tx))
-                
-                print(noora.format(
-                    "\n\(.success("━━━ Transaction Submitted Successfully ━━━"))\n"
-                ))
-                
-                let cardanoConfig = try getCardanoConfig(config: config)
-                
-                let explorer = config.blockchainExplorer.explorer(
-                    network: cardanoConfig.network
-                )
-                // The transaction is already submitted by this point, so a
-                // network with no explorer must never turn that into a failure.
-                if let trackingURL = try? explorer.viewTransaction(
-                    transactionId: tx.transactionBody.id
-                ) {
-                    spacedPrint("Tracking: \(.link(title:trackingURL.absoluteString, href: trackingURL.absoluteString))")
-                }
-                
-                noora.success(
-                    "Transaction submitted with ID: \(txId)"
-                )
-                
+                reportedId = try await context.submitTx(tx: .transaction(tx))
             } catch {
                 noora.error(.alert(
                     "Transaction submission failed. Error: \(error)",
                     takeaways: [
-                        "Check the transaction file is saved at: \(txFile.string)",
+                        "Check the transaction: \(txFile?.string ?? txId)",
                         "Ensure the transaction is valid and signed correctly.",
                         "Make sure your endpoint is synced and reachable.",
                         "You can try submitting it manually."
@@ -133,6 +121,32 @@ extension TransactionMainCommand {
                 )
                 throw ExitCode.failure
             }
+
+            if isOffline {
+                noora.success(.alert(
+                    "Transaction saved, not submitted. ID: \(txId)",
+                    takeaways: [
+                        "Saved to: \(config.offlineFile?.string ?? "the offline transfer file")",
+                        "Run \(.command("scm work-offline execute")) on the online machine to submit it."
+                    ]
+                ))
+                return
+            }
+
+            print(noora.format(
+                "\n\(.success("━━━ Transaction Submitted Successfully ━━━"))\n"
+            ))
+            checkReportedTransactionId(reportedId, is: txId)
+
+            // The transaction is already submitted by this point, so a
+            // network with no explorer must never turn that into a failure.
+            if let network = config.cardano?.network,
+               let trackingURL = try? config.blockchainExplorer.explorer(network: network)
+                   .viewTransaction(transactionId: tx.transactionBody.id) {
+                spacedPrint("Tracking: \(.link(title:trackingURL.absoluteString, href: trackingURL.absoluteString))")
+            }
+
+            noora.success("Transaction submitted with ID: \(txId)")
         }
     }
 }

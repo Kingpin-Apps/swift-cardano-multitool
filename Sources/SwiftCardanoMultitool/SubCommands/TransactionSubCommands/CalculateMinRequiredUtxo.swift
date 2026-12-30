@@ -20,7 +20,8 @@ extension TransactionMainCommand {
             Calculate the minimum lovelace a transaction output must contain. Provide a recipient \
             address and a value string. Optionally attach a datum or reference script to model \
             a more complex output. Protocol parameters are fetched from the configured chain context.
-            Use --tool cardano-cli to delegate calculation to cardano-cli instead of SwiftCardano.
+            Use --tool cardano-cli for outputs with tokens, a datum or a reference script: \
+            SwiftCardano calculates only outputs that hold lovelace.
             """,
             aliases: ["min-utxo"]
         )
@@ -176,11 +177,23 @@ extension TransactionMainCommand {
                 case .swiftCardano:
                     let address = try SwiftCardanoCore.Address(from: .string(addressString))
 
-                    // Parse lovelace from value string (e.g. "2000000 lovelace" or "2000000")
-                    let lovelace = parseLovelaceFromValueString(valueString)
+                    let unsupported = [
+                        ("--tx-out-datum-hash", txOutDatumHash != nil),
+                        ("--tx-out-datum-hash-file", txOutDatumHashFile != nil),
+                        ("--tx-out-inline-datum-file", txOutInlineDatumFile != nil),
+                        ("--tx-out-inline-datum-value", txOutInlineDatumValue != nil),
+                        ("--tx-out-reference-script-file", txOutReferenceScriptFile != nil)
+                    ].filter(\.1).map(\.0)
+                    guard unsupported.isEmpty else {
+                        throw ValidationError("Only cardano-cli can calculate with \(unsupported.joined(separator: ", ")). Add --tool cardano-cli.")
+                    }
+                    guard let lovelace = AdaFormatter(defaultUnit: .lovelace).toLovelace(valueString),
+                          let coin = Int64(exactly: lovelace) else {
+                        throw ValidationError("Invalid --tx-out-value '\(valueString)': expected an amount such as \"2000000 lovelace\". Values with tokens need --tool cardano-cli.")
+                    }
                     let output = TransactionOutput(
                         address: address,
-                        amount: Value(coin: Int64(lovelace))
+                        amount: Value(coin: coin)
                     )
 
                     minUtxo = try await Utils.minLovelacePostAlonzo(output, context)
@@ -235,15 +248,6 @@ extension TransactionMainCommand {
                 )
                 print(String(data: outputJSON, encoding: .utf8) ?? "{}", terminator: "\n\n")
             }
-        }
-
-        // MARK: - Private Helpers
-
-        private func parseLovelaceFromValueString(_ valueString: String) -> UInt64 {
-            // Handles "2000000 lovelace", "2000000", "2000000lovelace"
-            let trimmed = valueString.trimmingCharacters(in: .whitespaces)
-            let digits = trimmed.prefix(while: { $0.isNumber })
-            return UInt64(digits) ?? 0
         }
     }
 }
