@@ -42,14 +42,14 @@ scm send ada \
 
 | Option | Description |
 |--------|-------------|
-| `--amount` | ADA amount to send (e.g. `1.5` = 1.5 ₳), or `min` for the protocol minimum UTXO. Add an explicit unit (`100000 lovelace`) to override the denomination. |
+| `--amount` | ADA amount to send (e.g. `1.5` = 1.5 ₳), or `min` for the protocol minimum UTXO. Add an explicit unit (`100000 lovelace`) to override the denomination. Use a point for decimals; a comma only separates thousands (`1,500`). |
 | `--to-address`, `-t` | Recipient address (bech32, file stem like `recipient.payment` or `recipient` resolving to `.payment.addr` then `.addr`, key hash, or `$adahandle`). |
 | `--fee-payment-address`, `-f` | Sender's address — used to find UTxOs and pay fees. Same input forms as `--to-address`. |
 | `--message`, `-m` | Optional transaction message (CIP-20). Repeatable. |
 | `--ttl-extra` / `--ttl-override` / `--no-ttl` | Time to live: chain tip + extra slots (default: the configured `ttl_buffer`), an absolute slot, or no expiry. The wizard asks for this. |
 | `--no-sign` | Build without signing, e.g. when the keys are offline. The unsigned transaction is kept for `scm transaction sign`. |
 | `--submit` | Broadcast the signed transaction to the chain. |
-| `--yes` | With `--submit`, submit without asking for confirmation. |
+| `--yes` | With `--submit`, submit without asking for confirmation. Required when there is no terminal to ask on. |
 
 Native assets at the source are not affected — only ADA is sent. Change (remaining ADA and any assets) is returned to the source address.
 
@@ -81,7 +81,7 @@ scm send lovelaces \
 | `--ttl-extra` / `--ttl-override` / `--no-ttl` | Time to live: chain tip + extra slots (default: the configured `ttl_buffer`), an absolute slot, or no expiry. The wizard asks for this. |
 | `--no-sign` | Build without signing, e.g. when the keys are offline. The unsigned transaction is kept for `scm transaction sign`. |
 | `--submit` | Broadcast the signed transaction to the chain. |
-| `--yes` | With `--submit`, submit without asking for confirmation. |
+| `--yes` | With `--submit`, submit without asking for confirmation. Required when there is no terminal to ask on. |
 
 Native assets at the source are not affected — only lovelace is sent. Change (remaining lovelace and any assets) is returned to the source address.
 
@@ -152,6 +152,8 @@ scm send all \
 
 `all` and `lovelaces-only` require the SwiftCardano builder and are not compatible with `--use-cardano-cli`.
 
+Before it signs, the command checks the built transaction: with `lovelaces-only` every token must stay at the source, and with `assets-only` and `all` the recipient must get every token. It also warns when an input holds a datum or a reference script, which are lost when it is spent. Leave such an input out with `--utxo-filter`.
+
 ## Transaction messages
 
 All `send` subcommands accept one or more CIP-20 plaintext messages, stored on-chain in the transaction metadata and visible in blockchain explorers:
@@ -164,7 +166,7 @@ scm send lovelaces \
   --message "Payment for invoice #42"
 ```
 
-Pass `--encryption basic --passphrase <pass>` to encrypt the message payload before it goes on-chain.
+Pass `--encryption basic --passphrase <pass>` to encrypt the message payload before it goes on-chain. Without `--passphrase` the public default `cardano` is used, and anyone can read the message. A passphrase given as an option is visible in the process list and in the shell history.
 
 ## Notes
 

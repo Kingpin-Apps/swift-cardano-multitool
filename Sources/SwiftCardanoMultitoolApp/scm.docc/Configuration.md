@@ -18,7 +18,7 @@ Set up your environment and configuration file for `scm`.
 | `UTXORPC_API_KEY` | UTxO RPC API key (overrides `api_key` in the `utxorpc` section). |
 | `CARDANO_MULTITOOL_DECRYPT_PASSWORD` | Pre-supply a decryption password to skip the interactive prompt. Every command that reads signing keys also takes `--decrypt-password`, which overrides it. |
 | `CARDANO_MULTITOOL_ENCRYPT_PASSWORD` | Pre-supply the password that encrypts new signing keys, skipping both password prompts. Commands that encrypt also take `--encrypt-password`, which overrides it. |
-| `CARDANO_MULTITOOL_SKIP_PROMPT` | Set to `1` / `true` / `yes` to suppress interactive confirmations. |
+| `CARDANO_MULTITOOL_SKIP_PROMPT` | Set to `1` / `true` / `yes` to suppress interactive prompts. Submitting a transaction then needs `--yes`. |
 | `CARDANO_MULTITOOL_USE_CARDANO_CLI` | Set to `1` to force the `cardano-cli` execution backend. |
 | `CARDANO_MULTITOOL_USE_SWIFT_CARDANO` | Set to `1` to force the Swift Cardano execution backend. |
 | `CARDANO_NODE_SOCKET_PATH` | Node socket path autodetected by `config init` (falls back to `CARDANO_SOCKET_PATH`). |

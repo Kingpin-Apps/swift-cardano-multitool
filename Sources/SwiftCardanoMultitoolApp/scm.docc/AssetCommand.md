@@ -47,7 +47,7 @@ scm asset mint \
 | `--no-sign` | Build without signing, e.g. when the keys are offline. The unsigned transaction is kept for `scm transaction sign`. |
 | `--submit` | Broadcast the signed transaction. Requires signing. |
 
-On success the `<policyName>.<assetDisplay>.asset` sidecar is created (or its sequence number bumped) with a `"minted N tokens"` audit entry.
+After a submission the `<policyName>.<assetDisplay>.asset` sidecar is created (or its sequence number bumped) with a `"minted N tokens"` audit entry.
 
 ### burn
 
@@ -68,11 +68,14 @@ scm asset burn \
   --submit
 ```
 
-**Options:** identical to `mint`. On success the audit sidecar's sequence number is bumped with a `"burned N tokens"` entry.
+**Options:** identical to `mint`. After a submission the audit sidecar's sequence number is bumped with a `"burned N tokens"` entry.
 
 ## Notes
 
 - Before building, the policy ID in `<policyName>.policy.id` is checked against the hash of `<policyName>.policy.script`, and minting or burning stops if they differ, since the transaction would fail on-chain. Time-locked policies generated with SwiftCardano by older scm versions recorded a policy ID with the time lock reversed; generate a new policy for those. `scm hash script --script-file <policyName>.policy.script` shows the correct policy ID.
 - The asset name is matched literally — wrap arbitrary bytes in `{hex}` (e.g. `{deadbeef}`) when ASCII is not appropriate.
 - Without `--submit`, the transaction is built and signed but not broadcast; this is useful for inspecting fees. With `--no-sign` it is not signed either, and the policy signing key does not need to be present — hand the unsigned `.tx` to an air-gapped signer and sign it with `scm transaction sign`.
+- Tokens are minted and burned at the fee payment address; another `--to-address` is refused. Move tokens with `scm send assets`.
+- The `.asset` file is updated only after a submission to the network, not when the transaction is only built or saved for an offline transfer.
+- `--use-cardano-cli` is not supported for minting and burning.
 - See <doc:GenerateCommand> for creating a minting policy and <doc:TransactionCommand> for finer-grained control over the build / sign / submit steps.
