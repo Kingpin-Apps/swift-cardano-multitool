@@ -63,4 +63,23 @@ struct ServiceRunnerTests {
         _ = await task.result
         #expect(try String(contentsOf: file, encoding: .utf8) == "stopped\n")
     }
+
+    #if os(Linux)
+    @Test("starts the process with no signal blocked, whatever the thread blocks")
+    func unblocked() async throws {
+        let runner = ServiceRunner()
+        let stream = await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                var all = sigset_t()
+                sigfillset(&all)
+                pthread_sigmask(SIG_BLOCK, &all, nil)
+                continuation.resume(returning: Self.shell("grep SigBlk /proc/self/status", with: runner))
+            }
+        }
+        var output = ""
+        for try await event in stream { output += event.string() ?? "" }
+        #expect(output.hasSuffix("\t0000000000000000\n"))
+        await runner.waitUntilStopped()
+    }
+    #endif
 }
