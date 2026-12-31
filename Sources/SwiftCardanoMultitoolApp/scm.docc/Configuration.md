@@ -155,8 +155,13 @@ log_level = "info"
 
 | Field | Description |
 |-------|-------------|
+| `binary` | Path to `mithril-client`. Defaults to the one in `PATH` |
+| `download_dir` | Directory to download snapshots into. The client unpacks into a `db` directory inside it. Defaults to the parent of `cardano.database` when that ends in `db`. A path inside the container when the client runs in one |
 | `aggregator_endpoint` | Mithril aggregator API URL |
 | `genesis_verification_key` | Genesis verification key for the target network |
+| `ancillary_verification_key` | Key that verifies the ledger state in the snapshot |
+
+The whole section is optional on mainnet, preprod and preview. An endpoint or key that is not set here is read from `AGGREGATOR_ENDPOINT`, `GENESIS_VERIFICATION_KEY` or `ANCILLARY_VERIFICATION_KEY`, and otherwise taken from [Mithril's network configurations](https://mithril.network/doc/manual/getting-started/network-configurations).
 
 ### ogmios section
 

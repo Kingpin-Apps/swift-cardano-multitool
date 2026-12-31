@@ -720,7 +720,8 @@ public struct MultitoolConfig: Codable, Sendable {
         return Config(
             cardano: self.cardano,
             ogmios: self.ogmios,
-            kupo: self.kupo
+            kupo: self.kupo,
+            mithril: self.mithril
         )
     }
 }

@@ -20,9 +20,13 @@ struct DownloadCommandsTests {
         #expect(cmd.submitApi == true)
     }
 
-    @Test("DatabaseSnapshot: parses --network")
+    @Test("DatabaseSnapshot: parses --network and --download-dir")
     func databaseSnapshotParsesNetwork() throws {
-        let cmd = try DownloadMainCommand.DatabaseSnapshot.parse(["--network", "mainnet"])
+        let cmd = try DownloadMainCommand.DatabaseSnapshot.parse(["--network", "mainnet", "--download-dir", "/data"])
         #expect(cmd.network == .mainnet)
+        #expect(cmd.downloadDir == "/data")
+        #expect(cmd.yes == false)
+        #expect(try DownloadMainCommand.DatabaseSnapshot.parse(["--yes"]).yes)
+        #expect(try DownloadMainCommand.DatabaseSnapshot.parse(["-y"]).yes)
     }
 }
