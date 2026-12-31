@@ -255,6 +255,7 @@ struct ToolInstallerTests {
 
     @Test("replaces a binary in any other directory", arguments: [
         "/Users/me/.local/bin/ogmios", "/Users/me/cardano/mithril/ogmios", "/opt/python3.12/bin/ogmios",
+        "/Users/me/tools-2026-12-31/ogmios", "/tmp/tests-AFEB8A2E-2CCE-4987-9260-39ACA5CD4D1A/ogmios",
     ])
     func accepts(path: String) throws {
         try Self.installer(latest: "1.0.0", dir: nil).checkReplaceable(URL(fileURLWithPath: path))

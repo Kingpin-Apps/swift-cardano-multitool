@@ -128,7 +128,7 @@ struct ToolInstaller {
         // The user named the directory, so its name is no surprise.
         guard installDir == nil else { return }
         // For example cardano-node-11.1.2-macos-arm64, which holds other tools of that release.
-        if let release = directories.last(where: { $0.contains(/[-_]v?\d+(?:[.-]\d+){2,}/) }) {
+        if let release = directories.last(where: { $0.contains(/[-_]v?\d+(?:\.\d+){2,}/) }) {
             throw SwiftCardanoMultitoolError.operationError(
                 "\(binary.path) is part of the release directory \(release), so it was not changed. "
                     + "Install the new version somewhere else with --install-dir, and set its path in "
