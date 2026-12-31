@@ -135,7 +135,7 @@ extension CertificateMainCommand {
             } catch {
                 noora.error(.alert(
                     "Output file already exists: \(outFile.string)",
-                    takeaways: ["\(error.localizedDescription)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.validationFailure
             }
@@ -217,7 +217,7 @@ extension CertificateMainCommand {
                         noora.error(.alert(
                             "Failed to generate vote delegation certificate.",
                             takeaways: [
-                                "Error: \(error.localizedDescription)",
+                                "Error: \(displaySafe(error))",
                                 "Ensure your cardano-cli supports Conway era governance commands.",
                                 "Verify the stake verification key file is valid.",
                                 "Verify the DRep identifier is correct.",
@@ -245,7 +245,7 @@ extension CertificateMainCommand {
                 noora.error(.alert(
                     "Could not write out the certificate file \(.primary("\(outFile.string)"))!",
                     takeaways: [
-                        "\(error)"
+                        "\(displaySafe(error))"
                     ]
                 ))
                 throw ExitCode.failure

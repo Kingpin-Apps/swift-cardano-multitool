@@ -62,7 +62,7 @@ extension TransactionMainCommand {
         @Option(name: .long, parsing: .upToNextOption, help: "Transaction input (TxId#TxIx). Repeat for multiple inputs.")
         var txIn: [String] = []
 
-        @Option(name: .long, parsing: .upToNextOption, help: "Transaction output as ADDRESS+VALUE (address, $adahandle, address file or name). Optional; repeat for multiple outputs.")
+        @Option(name: .long, parsing: .upToNextOption, help: "Transaction output as ADDRESS+VALUE (address, $adahandle, address file or name), with the value in lovelace. Tokens need --use-cardano-cli. Optional; repeat for multiple outputs.")
         var txOut: [String] = []
 
         @Option(name: .long, help: "Address where ADA in excess of the tx fee will go (address, $adahandle, address file or name). Defaults to the address of the first --tx-in.")
@@ -179,7 +179,7 @@ extension TransactionMainCommand {
         @Flag(help: "Sign and submit the transaction after building.")
         var submit = false
 
-        @Flag(name: .long, help: "With --submit, submit without asking for confirmation.")
+        @Flag(name: .long, help: "With --submit, submit without asking for confirmation. Required when there is no terminal to ask on.")
         var yes = false
 
         // MARK: - Validation
@@ -203,6 +203,40 @@ extension TransactionMainCommand {
             }
             if ttlExtra != nil, invalidHereafter != nil {
                 throw ValidationError("--ttl-extra and --invalid-hereafter cannot be combined.")
+            }
+        }
+
+        /// Refuses what the chosen builder cannot do, before anything is fetched or written.
+        ///
+        /// A dropped option gives a valid transaction that does something else, so nothing
+        /// is left out silently.
+        func checkOptionsAreSupported() throws {
+            guard Set(txIn.map { $0.lowercased() }).count == txIn.count else {
+                throw ValidationError("The same --tx-in is given more than once.")
+            }
+            for (name, slot) in [("--invalid-before", invalidBefore), ("--invalid-hereafter", invalidHereafter)] {
+                if let slot, slot < 0 { throw ValidationError("\(name) must not be negative, got \(slot).") }
+            }
+            guard !useCardanoCLI else { return }
+
+            let onlyCardanoCLI: [(name: String, isUsed: Bool)] = [
+                ("--read-only-tx-in-reference", !readOnlyTxInReference.isEmpty),
+                ("--tx-in-collateral", !txInCollateral.isEmpty),
+                ("--tx-out-return-collateral", txOutReturnCollateral != nil),
+                ("--tx-total-collateral", txTotalCollateral != nil),
+                ("--required-signer", !requiredSigner.isEmpty),
+                ("--script-invalid", scriptInvalid),
+                ("--mint", !mint.isEmpty),
+                ("--json-metadata-detailed-schema", jsonMetadataDetailedSchema),
+                ("--auxiliary-script-file", !auxiliaryScriptFile.isEmpty),
+                ("--vote-file", !voteFile.isEmpty),
+                ("--proposal-file", !proposalFile.isEmpty),
+                ("--out-canonical-cbor", outCanonicalCbor),
+                ("--extra-args", !extraArgs.isEmpty)
+            ]
+            let unsupported = onlyCardanoCLI.filter(\.isUsed).map(\.name)
+            guard unsupported.isEmpty else {
+                throw ValidationError("Only cardano-cli can build with \(unsupported.joined(separator: ", ")). Add --use-cardano-cli. Nothing was built.")
             }
         }
 
@@ -273,7 +307,7 @@ extension TransactionMainCommand {
                         }
                     } catch {
                         noora.warning(.alert(
-                            "Could not fetch UTxOs: \(error)",
+                            "Could not fetch UTxOs: \(displaySafe(error))",
                             takeaway: "Check your node/endpoint configuration in scm settings."
                         ))
                     }
@@ -502,7 +536,8 @@ extension TransactionMainCommand {
                 let totalColStr = noora.textPrompt(
                     title: "Total Collateral",
                     prompt: "Enter total collateral amount (e.g., 5 ADA, 5000000 lovelace; leave empty to skip):",
-                    collapseOnAnswer: true
+                    collapseOnAnswer: true,
+                    validationRules: [AdaValidationRule(defaultUnit: .ada, maxLovelace: UInt64(Int64.max), allowsEmpty: true, error: "Enter an ADA or lovelace amount, or leave it blank. Use a point for decimals.")]
                 ).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !totalColStr.isEmpty,
                    let lovelace = AdaFormatter(defaultUnit: .ada).toLovelace(totalColStr) {
@@ -699,8 +734,9 @@ extension TransactionMainCommand {
                 spacedPrint("\n\(.primary("━━━ Treasury Donation ━━━"))\n")
                 let donStr = noora.textPrompt(
                     title: "Treasury Donation",
-                    prompt: "Enter donation amount (e.g., 100 ADA, 100000000 lovelace):",
-                    collapseOnAnswer: true
+                    prompt: "Enter donation amount (e.g., 100 ADA, 100000000 lovelace; leave empty to skip):",
+                    collapseOnAnswer: true,
+                    validationRules: [AdaValidationRule(defaultUnit: .ada, minLovelace: 1, maxLovelace: UInt64(Int64.max), allowsEmpty: true, error: "Enter an ADA or lovelace amount, or leave it blank. Use a point for decimals.")]
                 ).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !donStr.isEmpty,
                    let amount = AdaFormatter(defaultUnit: .ada).toLovelace(donStr) {
@@ -788,6 +824,11 @@ extension TransactionMainCommand {
                 throw ExitCode.validationFailure
             }
 
+            try checkOptionsAreSupported()
+            if submit {
+                try requireSubmissionCanBeConfirmed(yes: yes)
+            }
+
             // Resolve relative paths against CWD so downstream helpers (AbsolutePath, etc.) don't fail.
             let cwd = FilePath(FileManager.default.currentDirectoryPath)
             let resolvedOutFile = outFile.string.hasPrefix("/") ? outFile : cwd.appending(outFile.string)
@@ -838,9 +879,18 @@ extension TransactionMainCommand {
                 ) { _ in
                     try await context.lastBlockSlot()
                 }
-                invalidHereafter = Int(UInt64(tip) &+ ttlExtra)
+                let (slot, overflow) = UInt64(max(tip, 0)).addingReportingOverflow(ttlExtra)
+                guard !overflow, let hereafter = Int(exactly: slot) else {
+                    throw ValidationError("--ttl-extra \(ttlExtra) is too large.")
+                }
+                invalidHereafter = hereafter
                 spacedPrint("TTL (invalid-hereafter): \(.primary("\(invalidHereafter!)")) (tip \(tip) + \(ttlExtra) slots)")
             }
+
+            var addresses = [(label: "change address", address: try Address(from: .string(changeAddress)))]
+            addresses += try txOut.map { ("output address", try Self.parseAmount($0, option: "--tx-out").address) }
+            addresses += try withdrawal.map { ("reward account", try Self.parseAmount($0, option: "--withdrawal").address) }
+            try await requireSameNetwork(config: config, context: try await getContext(config: config), addresses: addresses)
 
             spacedPrint("\n\(.primary("━━━ Building Transaction ━━━"))\n")
 
@@ -867,6 +917,19 @@ extension TransactionMainCommand {
             } else if !save {
                 try? FileManager.default.removeItem(atPath: resolvedOutFile.string)
             }
+        }
+
+        // MARK: - Parsing
+
+        /// Splits `ADDRESS+VALUE` and reads the address.
+        static func parseAmount(_ text: String, option: String) throws -> (address: Address, value: String) {
+            guard let plus = text.firstIndex(of: "+") else {
+                throw ValidationError("Invalid \(option) '\(text)': expected ADDRESS+VALUE. Nothing was built.")
+            }
+            guard let address = try? Address(from: .string(String(text[..<plus]))) else {
+                throw ValidationError("Invalid address in \(option) '\(text)'. Nothing was built.")
+            }
+            return (address, String(text[text.index(after: plus)...]).trimmingCharacters(in: .whitespaces))
         }
 
         // MARK: - Address Resolution
@@ -1081,27 +1144,11 @@ extension TransactionMainCommand {
 
             // Transaction outputs
             for outputStr in txOut {
-                // Parse "ADDRESS+VALUE" — split on first '+'
-                let plusIdx = outputStr.firstIndex(of: "+")
-                guard let plusIdx else {
-                    noora.warning(.alert("Could not parse tx-out '\(outputStr)' — missing '+'. Skipped."))
-                    continue
+                let (addr, value) = try Self.parseAmount(outputStr, option: "--tx-out")
+                guard let lovelace = Int64(value), lovelace > 0 else {
+                    throw ValidationError("Invalid value in --tx-out '\(outputStr)': expected a positive amount of lovelace. Tokens and other values need --use-cardano-cli. Nothing was built.")
                 }
-                let addrStr = String(outputStr[..<plusIdx])
-                let valueStr = String(outputStr[outputStr.index(after: plusIdx)...])
-
-                guard let addr = try? Address(from: .string(addrStr)) else {
-                    noora.warning(.alert("Invalid address in tx-out '\(outputStr)'. Skipped."))
-                    continue
-                }
-                guard let lovelace = Int(valueStr.trimmingCharacters(in: .whitespaces)) else {
-                    noora.warning(.alert(
-                        "Could not parse lovelace value in tx-out '\(outputStr)'. Skipped.",
-                        takeaway: "Multi-asset outputs require --use-cardano-cli."
-                    ))
-                    continue
-                }
-                let txOutput = TransactionOutput(address: addr, amount: Value(coin: Int64(lovelace)))
+                let txOutput = TransactionOutput(address: addr, amount: Value(coin: lovelace))
                 try txBuilder.addOutput(txOutput)
             }
 
@@ -1129,25 +1176,42 @@ extension TransactionMainCommand {
 
             // Withdrawals
             for withdrawalStr in withdrawal {
-                guard let plusIdx = withdrawalStr.lastIndex(of: "+") else {
-                    noora.warning(.alert("Could not parse withdrawal '\(withdrawalStr)' — missing '+'. Skipped."))
-                    continue
+                let (stakeAddr, value) = try Self.parseAmount(withdrawalStr, option: "--withdrawal")
+                guard let amount = UInt64(value), stakeAddr.paymentPart == nil, stakeAddr.stakingPart != nil else {
+                    throw ValidationError("Invalid --withdrawal '\(withdrawalStr)': expected StakeAddress+Lovelace. Nothing was built.")
                 }
-                let stakeAddrStr = String(withdrawalStr[..<plusIdx])
-                let amountStr = String(withdrawalStr[withdrawalStr.index(after: plusIdx)...])
-                guard let amount = UInt64(amountStr.trimmingCharacters(in: .whitespaces)),
-                      let stakeAddr = try? Address(from: .string(stakeAddrStr)) else {
-                    noora.warning(.alert("Could not parse withdrawal '\(withdrawalStr)'. Skipped."))
-                    continue
+                let account = RewardAccount(stakeAddr.toBytes())
+                guard txBuilder.withdrawals?.data[account] == nil else {
+                    throw ValidationError("More than one --withdrawal for the same stake address. Nothing was built.")
                 }
                 var withdrawals = txBuilder.withdrawals ?? Withdrawals([:])
-                withdrawals.data[RewardAccount(stakeAddr.toBytes())] = Coin(amount)
+                withdrawals.data[account] = Coin(amount)
                 txBuilder.withdrawals = withdrawals
             }
 
             // Treasury donation
             if let donation = treasuryDonation {
-                try txBuilder.addTreasuryDonation(Int(donation))
+                guard let amount = Int(exactly: donation), amount > 0 else {
+                    throw ValidationError("Invalid --treasury-donation \(donation). Nothing was built.")
+                }
+                try txBuilder.addTreasuryDonation(amount)
+            }
+
+            // Required signers
+            for hash in requiredSignerHash {
+                guard hash.range(of: "^[0-9a-fA-F]{56}$", options: .regularExpression) != nil else {
+                    throw ValidationError("Invalid --required-signer-hash '\(hash)': expected 56 hex characters. Nothing was built.")
+                }
+                txBuilder.requiredSigners = (txBuilder.requiredSigners ?? [])
+                    + [VerificationKeyHash(payload: hash.hexStringToData)]
+            }
+
+            // Metadata
+            if !metadataJsonFile.isEmpty || !metadataCborFile.isEmpty {
+                txBuilder.auxiliaryData = try TransactionMessage.buildAuxiliaryData(
+                    metadataJson: metadataJsonFile.map { FileUtils.absolutePath($0) },
+                    metadataCbor: metadataCborFile.map { FileUtils.absolutePath($0) }
+                )
             }
 
             // Build

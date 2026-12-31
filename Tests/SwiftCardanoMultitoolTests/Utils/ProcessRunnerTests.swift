@@ -77,3 +77,27 @@ struct ProcessesOverrideTests {
         }
     }
 }
+
+@Suite("SystemProcessRunner limits")
+struct SystemProcessRunnerLimitTests {
+
+    @Test("output that is larger than a pipe holds arrives in full", .timeLimit(.minutes(1)))
+    func largeOutput() async throws {
+        let outcome = try await SystemProcessRunner().run(
+            URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "head -c 300000 /dev/zero; head -c 200000 /dev/zero >&2"]
+        )
+        #expect(outcome.exitCode == 0)
+        #expect(outcome.stdout.count == 300_000)
+        #expect(outcome.stderr.count == 200_000)
+    }
+
+    @Test("a program that runs too long is stopped", .timeLimit(.minutes(1)))
+    func timeout() async throws {
+        let start = Date()
+        await #expect(throws: (any Error).self) {
+            try await SystemProcessRunner(timeout: 1).run(URL(fileURLWithPath: "/bin/sleep"), arguments: ["20"])
+        }
+        #expect(Date().timeIntervalSince(start) < 15)
+    }
+}

@@ -41,6 +41,8 @@ extension CertificateMainCommand {
 
         // MARK: - TransactionCommandable Arguments
 
+        @OptionGroup var anchorOptions: AnchorCheckOptions
+
         @OptionGroup var transactionOptions: SharedTransactionOptions
 
         // MARK: - Validation
@@ -75,6 +77,15 @@ extension CertificateMainCommand {
             let anchor = try await getOptionalAnchor(purpose: "DRep update")
 
             let config = try await MultitoolConfig.load()
+            if let anchor {
+                try await requireVerifiedAnchor(
+                    anchor,
+                    config: config,
+                    kind: .drepRegistration,
+                    skip: anchorOptions.skipAnchorVerify,
+                    allowPrivateHosts: anchorOptions.fetchOptions.allowPrivateHosts
+                )
+            }
             let cardanoConfig = try getCardanoConfig(config: config)
             try await resolveAdaHandles(network: cardanoConfig.network)
             let context = try await getContext(config: config)
@@ -96,14 +107,14 @@ extension CertificateMainCommand {
             do {
                 try await FileUtils.checkFile(outFile)
             } catch {
-                noora.error(.alert("Output file already exists: \(outFile.string)", takeaways: ["\(error.localizedDescription)"]))
+                noora.error(.alert("Output file already exists: \(outFile.string)", takeaways: ["\(displaySafe(error))"]))
                 throw ExitCode.validationFailure
             }
 
             print(noora.format("\nGenerating DRep update certificate"))
             print(noora.format("  DRep: \(.primary(try drepCredential.id()))"))
             if let anchor = anchor {
-                print(noora.format("  Anchor URL:  \(.primary(anchor.anchorUrl.absoluteString))"))
+                print(noora.format("  Anchor URL:  \(.primary(anchor.anchorUrl.absoluteString.displaySafe()))"))
                 print(noora.format("  Anchor Hash: \(.primary(anchor.anchorDataHash.payload.toHex))"))
             }
 
@@ -140,7 +151,7 @@ extension CertificateMainCommand {
             } catch {
                 noora.error(.alert(
                     "Could not write certificate file \(.primary(outFile.string))!",
-                    takeaways: ["\(error)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.failure
             }

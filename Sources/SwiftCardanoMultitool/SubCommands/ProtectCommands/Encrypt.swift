@@ -88,6 +88,19 @@ extension ProtectMainCommand {
                 throw ExitCode.validationFailure
             }
             
+            // Encrypting replaces the file, so a second name would still hold the plain key.
+            let names = try FileUtils.linkCount(fileName)
+            guard names == 1 else {
+                noora.error(.alert(
+                    "The SKEY-File has \(names) names (hard links), and the others would keep the unencrypted key.",
+                    takeaways: [
+                        "Delete the other names of \(.primary(fileName.string)) and try again.",
+                        "\(.command("find <folder> -samefile \(fileName.string)")) lists them."
+                    ]
+                ))
+                throw ExitCode.validationFailure
+            }
+
             let confirm = yes || noora.yesOrNoChoicePrompt(
                 title: "Confirmation",
                 question: "Is this correct, continue?",
@@ -139,14 +152,18 @@ extension ProtectMainCommand {
             do {
                 try await FileUtils.dumpLockedFile(fileName, data: data.toString)
                 savedSKey = try await FileUtils.loadLockedFile(fileName)
+                // Read it back through the name the user gave, link or not.
+                let saved = try TextEnvelope.loadRaw(from: fileName)
+                guard saved == skey else {
+                    throw SwiftCardanoMultitoolError.operationError("the file does not hold the encrypted key")
+                }
             } catch {
                 noora.error(.alert(
                     "Failed to save the encrypted SKEY-File to disc: \(error.localizedDescription)",
                     takeaways: [
                         "Please ensure that you have the necessary permissions to write to the specified location.",
-                        "Target file maybe corrupted or overwritten by another process.",
                         "Verify that the file path is correct and accessible.",
-                        "Please use your original SKEY content to recover it: \n\(data.toString)"
+                        "Your original SKEY-File was not changed, unless another program replaced it."
                     ]
                 ))
                 throw ExitCode.failure

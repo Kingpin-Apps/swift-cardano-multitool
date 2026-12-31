@@ -30,6 +30,7 @@ struct VoteCastInputs {
     let choice: Vote
     let anchor: Anchor?
     let skipAnchorVerify: Bool
+    var allowPrivateHosts = false
 }
 
 // MARK: - Role inference
@@ -267,9 +268,15 @@ extension TransactionSendable {
             transactionOptions.toAddress = feePaymentAddress
         }
 
-        // 1. Anchor verification (optional, on by default per plan).
-        if let anchor = inputs.anchor, !inputs.skipAnchorVerify {
-            try await verifyAnchor(anchor: anchor, config: config, kind: .voteRationale)
+        // 1. Anchor verification. An anchor is optional, but one that is given must be right.
+        if let anchor = inputs.anchor {
+            try await requireVerifiedAnchor(
+                anchor,
+                config: config,
+                kind: .voteRationale,
+                skip: inputs.skipAnchorVerify,
+                allowPrivateHosts: inputs.allowPrivateHosts
+            )
         }
 
         // 2. Context, params, chain state
@@ -337,7 +344,7 @@ extension TransactionSendable {
                 "Governance action: \(govActionLabel)",
                 "Voter vkey: \(inputs.voter.vkeyPath.string)",
                 "Build via: \(transactionOptions.useCardanoCLI ? "cardano-cli" : "SwiftCardano")",
-                "Anchor: \(inputs.anchor.map { $0.anchorUrl.absoluteString } ?? "(none)")"
+                "Anchor: \(inputs.anchor.map { $0.anchorUrl.absoluteString.displaySafe() } ?? "(none)")"
             ]
         ))
 

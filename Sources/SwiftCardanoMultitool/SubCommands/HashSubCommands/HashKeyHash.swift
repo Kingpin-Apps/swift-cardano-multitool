@@ -225,7 +225,7 @@ extension HashMainCommand {
             } catch let error as ExitCode {
                 throw error
             } catch {
-                noora.error(.alert("Could not read the DRep key.", takeaways: ["\(error.localizedDescription)"]))
+                noora.error(.alert("Could not read the DRep key.", takeaways: ["\(displaySafe(error))"]))
                 throw ExitCode.failure
             }
 
@@ -675,7 +675,7 @@ struct KeyHashInput {
                 key = ResolvedKey(payload: payload, file: nil, text: text, envelopeType: nil)
             }
         } catch {
-            noora.error(.alert("Could not read the \(role.label) verification key.", takeaways: ["\(error.localizedDescription)"]))
+            noora.error(.alert("Could not read the \(role.label) verification key.", takeaways: ["\(displaySafe(error))"]))
             throw ExitCode.failure
         }
 
@@ -699,7 +699,7 @@ struct KeyHashInput {
                     credential = try HashUtils.credential(fromAddressBytes: HashUtils.addressBytes(bech32: bech32), part: part)
             }
         } catch {
-            noora.error(.alert("Could not read the \(part.label) credential from the address.", takeaways: ["\(error.localizedDescription)"]))
+            noora.error(.alert("Could not read the \(part.label) credential from the address.", takeaways: ["\(displaySafe(error))"]))
             throw ExitCode.failure
         }
         let kind = credential.isScript ? "Script" : "Key"

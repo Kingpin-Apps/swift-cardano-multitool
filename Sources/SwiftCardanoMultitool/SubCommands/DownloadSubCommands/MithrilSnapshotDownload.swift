@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import SystemPackage
 import SwiftCardanoCore
 import SwiftCardanoUtils
@@ -167,15 +164,10 @@ struct MithrilSnapshotDownload: Equatable {
     /// Downloads a verification key from Mithril's repository.
     static func fetchVerificationKey(from url: URL) async throws -> String {
         let data: Data
-        let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(from: url)
+            data = try await RemoteFetch.data(from: url, maxBytes: 4096)
         } catch {
-            throw SwiftCardanoMultitoolError.downloadFailed(url, error.localizedDescription)
-        }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200...299).contains(status) else {
-            throw SwiftCardanoMultitoolError.downloadFailed(url, "HTTP status \(status)")
+            throw SwiftCardanoMultitoolError.downloadFailed(url, displaySafe(error))
         }
         let key = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.utf8.count < 4096, key.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {

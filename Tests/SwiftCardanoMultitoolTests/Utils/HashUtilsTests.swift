@@ -1,5 +1,7 @@
 import ArgumentParser
 import Foundation
+import SwiftCardanoCore
+import SwiftNaCl
 import SystemPackage
 import Testing
 @testable import SwiftCardanoMultitool
@@ -386,5 +388,22 @@ struct HashCommandParseTests {
         #expect(positional.json)
         #expect(try TextViewMainCommand.parse(["--in-file", "node.opcert"]).inFile?.string == "node.opcert")
         #expect(throws: (any Error).self) { try TextViewMainCommand.parse(["a.cert", "--in-file", "b.cert"]) }
+    }
+}
+
+@Suite("DRep IDs as key hashes")
+struct DRepKeyHashTests {
+    private let hash = Data(repeating: 0x7a, count: 28)
+
+    @Test("a key ID gives its hash", arguments: ["drep", "drep_vkh"])
+    func keyIds(_ prefix: String) throws {
+        let id = try #require(Bech32().encode(hrp: prefix, witprog: hash))
+        #expect(try HashUtils.drepKeyHash(from: id) == hash)
+    }
+
+    @Test("a script ID is not taken for a key", arguments: ["drep_script", "stake"])
+    func otherIds(_ prefix: String) throws {
+        let id = try #require(Bech32().encode(hrp: prefix, witprog: hash))
+        #expect(throws: (any Error).self) { try HashUtils.drepKeyHash(from: id) }
     }
 }

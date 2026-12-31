@@ -182,6 +182,6 @@ struct ContainerDatabaseDirectory: NodeDatabaseDirectory {
     }
 
     private static func unreadable(_ output: String) -> SwiftCardanoMultitoolError {
-        .operationError("Cannot read the download directory inside the container: \(output)")
+        .operationError("Cannot read the download directory inside the container: \(output.displaySafe())")
     }
 }

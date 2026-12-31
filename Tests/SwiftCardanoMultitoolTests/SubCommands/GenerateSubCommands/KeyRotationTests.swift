@@ -13,13 +13,13 @@ struct KeyRotationTests {
     }
 
     @Test("upload directory is under cwd for a bare pool name")
-    func uploadDirectoryForBareName() throws {
+    func uploadDirectoryForBareName() async throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("scm-keyrotation-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
-        WorkingDirectory.withCurrent(tmp.path) {
+        await WorkingDirectory.withCurrent(tmp.path) {
             let cwd = FilePath(FileManager.default.currentDirectoryPath)
             let dir = GenerateMainCommand.KeyRotation.uploadDirectory(for: "mypool")
             #expect(dir == cwd.appending("upload_mypool"))

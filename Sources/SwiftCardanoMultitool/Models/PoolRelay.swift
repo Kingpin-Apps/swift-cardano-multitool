@@ -135,7 +135,12 @@ extension PoolRelay {
         guard let type else {
             throw SwiftCardanoMultitoolError.valueError("Relay type is required for each relay.")
         }
-        let port = self.port.flatMap { Int($0) }
+        let port = try self.port.flatMap { $0.isEmpty ? nil : $0 }.map { text in
+            guard let number = UInt16(text) else {
+                throw SwiftCardanoMultitoolError.valueError("Invalid port of relay \(host ?? ""): '\(text)'")
+            }
+            return Int(number)
+        }
 
         switch type {
             case .ip:

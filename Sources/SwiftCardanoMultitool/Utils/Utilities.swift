@@ -2,7 +2,12 @@ import Foundation
 import SwiftCardanoCore
 @preconcurrency import Noora
 
-let noora = Noora(theme: Style.theme, content: Style.content)
+/// Noora's own signal handling exits with code 0, so ``Interruption`` handles the signals.
+let noora = Noora(
+    theme: Style.theme,
+    content: Style.content,
+    terminal: Terminal(signalBehavior: .none)
+)
 
 func spacedPrint(_ text: TerminalText) {
     print(
@@ -13,6 +18,16 @@ func spacedPrint(_ text: TerminalText) {
 
 func formatPrint(_ text: TerminalText) {
     print(noora.format(text))
+}
+
+extension FixedWidthInteger {
+    /// The sum, or the largest or smallest value when it does not fit. For totals of numbers
+    /// that come from a provider or a file, where `+` would stop the program.
+    func addingClamped(_ other: Self) -> Self {
+        let (sum, overflow) = addingReportingOverflow(other)
+        guard overflow else { return sum }
+        return other < 0 ? .min : .max
+    }
 }
 
 public func lovelaceToAda(_ lovelace: UInt64) -> Double {

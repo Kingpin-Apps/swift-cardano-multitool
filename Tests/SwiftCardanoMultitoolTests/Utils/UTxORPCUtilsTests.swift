@@ -99,6 +99,14 @@ struct UTxORPCUtilsTests {
         }
     }
 
+    @Test("a server that reports the largest slot does not crash the comparison")
+    func largestSlot() async throws {
+        try await withServer(slot: UInt64(Int.max)) { url in
+            let context = await withUTxORPC(base(slot: 100), config: config(UTxORPCConfig(url: url)), logger: logger, cacheFile: nil)
+            #expect(!(context is MockChainContext))
+        }
+    }
+
     @Test("backend checks see the context behind the UTxO RPC server")
     func behindUTxORPCUnwraps() async throws {
         try await withServer(slot: 1_000) { url in

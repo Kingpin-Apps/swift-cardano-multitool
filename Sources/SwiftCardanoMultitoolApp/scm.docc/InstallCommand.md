@@ -23,6 +23,7 @@ If the tool is installed, the same command updates it. `scm` always installs the
 | `-d`, `--install-dir` | The directory to install into, or to update the tool in. |
 | `-m`, `--method` | `binary`, `docker` or `apple-container`. |
 | `-i`, `--image` | The container image to pull. |
+| `--allow-unverified` | Install a release file even when GitHub gives no SHA-256 digest to check it with. |
 
 ## Update a tool
 
@@ -48,6 +49,12 @@ Some binaries are not changed:
 An update does not restart a tool that is running. Restart it to use the new version. A new `cardano-node` can change the format of its database, so read its release notes first.
 
 To update a container image, pull it again with `--method docker` or `--method apple-container`.
+
+## Verification
+
+Each release file is compared with the SHA-256 digest that GitHub publishes for it, and the digest is printed. A file with another digest is never installed. A release without a digest is refused; `--allow-unverified` installs it anyway.
+
+The digest comes from the same place as the file, so it catches a damaged or replaced download, not a compromised project. For container images, pass `--image` with a tag or a digest to pin what is pulled.
 
 ## Subcommands
 
@@ -177,6 +184,6 @@ To override the install directory interactively, the wizard prompts for a custom
 
 ## Notes
 
-- Binary downloads come from each tool's official GitHub Releases page. `scm` checks each download against the SHA-256 checksum that GitHub publishes for it.
+- Binary downloads come from each tool's official GitHub Releases page.
 - Platform detection is automatic — `scm` selects the appropriate binary for your CPU architecture (arm64 or x86_64) and OS.
 - After installing tools, use `scm run` to start them with the correct configuration from your `scm` config file.

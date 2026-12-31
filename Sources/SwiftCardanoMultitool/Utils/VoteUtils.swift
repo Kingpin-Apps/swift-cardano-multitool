@@ -57,7 +57,9 @@ struct SPOTally: Sendable {
 }
 
 /// Committee tally — one-member-one-vote; `activeMembers` is the count of
-/// `MemberAuthorized + status == .active` entries.
+/// `MemberAuthorized + status == .active` entries. Only their votes count: a hot key of an
+/// expired or removed member has none, and a hot key that several members share has one each.
+/// Without a committee state that names hot keys, the counts are the votes as reported.
 struct CommitteeTally: Sendable {
     var yesCount: Int = 0
     var noCount: Int = 0
@@ -67,17 +69,42 @@ struct CommitteeTally: Sendable {
 
 // MARK: - Acceptance
 
-/// Per-voter-class threshold and pass/fail verdict for a single action.
+/// Whether a voter class, or a proposal, reaches its threshold.
+enum Verdict: Sendable, Equatable {
+    case pass
+    case fail
+    /// The backend did not report what the decision needs.
+    case unknown
+
+    init(_ passed: Bool) { self = passed ? .pass : .fail }
+
+    /// One failure decides against; approval needs every part to be known.
+    static func all(_ verdicts: [Verdict]) -> Verdict {
+        if verdicts.contains(.fail) { return .fail }
+        return verdicts.contains(.unknown) ? .unknown : .pass
+    }
+
+    var label: TerminalText {
+        switch self {
+            case .pass: return "\(.success("✅"))"
+            case .fail: return "\(.danger("❌"))"
+            case .unknown: return "\(.danger("unknown"))"
+        }
+    }
+}
+
+/// Per-voter-class threshold and verdict for a single action. A class that does not
+/// vote on the action (`required` is false) passes.
 struct AcceptanceResult: Sendable {
-    var drepPassed: Bool
+    var drepVerdict: Verdict
     var drepThreshold: Double
     var drepRatio: Double
     var drepRequired: Bool
-    var spoPassed: Bool
+    var spoVerdict: Verdict
     var spoThreshold: Double
     var spoRatio: Double
     var spoRequired: Bool
-    var committeePassed: Bool
+    var committeeVerdict: Verdict
     var committeeThreshold: Double
     var committeeRatio: Double
     var committeeRequired: Bool
@@ -85,6 +112,10 @@ struct AcceptanceResult: Sendable {
     var advisoryOnly: Bool
     /// True when the chain has no committee: the ledger's no-confidence state.
     var committeeNoConfidenceState: Bool
+    /// True when fewer members can vote than the protocol requires, so the committee cannot approve.
+    var committeeTooSmall: Bool
+
+    var fullApproval: Verdict { .all([drepVerdict, spoVerdict, committeeVerdict]) }
 }
 
 // MARK: - Tally Computation
@@ -107,11 +138,11 @@ func tallyVotes(
     for entry in drepDistribution ?? [] {
         switch entry.drep.credential {
         case .alwaysAbstain:
-            drep.alwaysAbstainPower &+= entry.stake
+            drep.alwaysAbstainPower = drep.alwaysAbstainPower.addingClamped(entry.stake)
         case .alwaysNoConfidence:
-            drep.alwaysNCPower &+= entry.stake
+            drep.alwaysNCPower = drep.alwaysNCPower.addingClamped(entry.stake)
         case .verificationKeyHash, .scriptHash:
-            drep.activeTotal &+= entry.stake
+            drep.activeTotal = drep.activeTotal.addingClamped(entry.stake)
             drepStakeMap[drepStakeKey(entry.drep)] = entry.stake
         }
     }
@@ -127,7 +158,7 @@ func tallyVotes(
     var spoStakeMap: [String: UInt64] = [:]
     for entry in spoDistribution ?? [] {
         spoStakeMap[poolStakeKey(entry.poolOperator)] = entry.stake
-        spo.totalPoolStake &+= entry.stake
+        spo.totalPoolStake = spo.totalPoolStake.addingClamped(entry.stake)
     }
     for v in proposal.stakePoolVotes {
         let key = poolStakeKey(v.poolOperator)
@@ -138,9 +169,21 @@ func tallyVotes(
     }
 
     // Committee — counts only (one-member-one-vote).
-    cc.activeMembers = (committee?.members ?? []).filter { $0.status == .active }.count
-    for v in proposal.committeeVotes {
-        switch v.vote {
+    let ccVotes: [Vote]
+    if let committee, committeeHotKeysKnown(committee) {
+        let active = committee.members.filter { $0.status == .active }.compactMap(\.hotCredential)
+        let votes = Dictionary(
+            proposal.committeeVotes.map { (committeeHotKey($0.credential), $0.vote) },
+            uniquingKeysWith: { _, last in last }
+        )
+        cc.activeMembers = active.count
+        ccVotes = active.compactMap { votes[committeeHotKey($0)] }
+    } else {
+        cc.activeMembers = (committee?.members ?? []).filter { $0.status == .active }.count
+        ccVotes = proposal.committeeVotes.map(\.vote)
+    }
+    for vote in ccVotes {
+        switch vote {
         case .yes:     cc.yesCount += 1
         case .no:      cc.noCount += 1
         case .abstain: cc.abstainCount += 1
@@ -148,6 +191,14 @@ func tallyVotes(
     }
 
     return (drep, spo, cc)
+}
+
+/// Whether the committee state says who is active, and with which hot keys. Some backends
+/// leave one of them out; then the votes cannot be matched to members.
+private func committeeHotKeysKnown(_ committee: CommitteeStateInfo) -> Bool {
+    guard committee.members.allSatisfy({ $0.status != nil }) else { return false }
+    let active = committee.members.filter { $0.status == .active }
+    return active.isEmpty || active.contains { $0.hotCredential != nil }
 }
 
 private func applyVote(
@@ -160,13 +211,13 @@ private func applyVote(
     switch vote {
     case .yes:
         yesCount += count
-        yesPower &+= power
+        yesPower = yesPower.addingClamped(power)
     case .no:
         noCount += count
-        noPower &+= power
+        noPower = noPower.addingClamped(power)
     case .abstain:
         abstainCount += count
-        abstainPower &+= power
+        abstainPower = abstainPower.addingClamped(power)
     }
 }
 
@@ -246,6 +297,7 @@ private func groupsTouched(by update: ProtocolParamUpdate) -> ParameterChangeGro
     if update.minPoolCost != nil { g.economic = true }
     if update.adaPerUtxoByte != nil { g.economic = true; g.security = true }
     if update.executionCosts != nil { g.economic = true }
+    if update.minFeeRefScriptCoinsPerByte != nil { g.economic = true; g.security = true }
 
     // TECHNICAL
     if update.poolPledgeInfluence != nil { g.technical = true }
@@ -264,8 +316,6 @@ private func groupsTouched(by update: ProtocolParamUpdate) -> ParameterChangeGro
     if update.poolVotingThresholds != nil { g.governance = true }
     if update.drepVotingThresholds != nil { g.governance = true }
 
-    // SECURITY (additional, not already captured above)
-    if update.minFeeRefScriptCoinsPerByte != nil { g.security = true }
 
     return g
 }
@@ -282,13 +332,19 @@ private func groupsTouched(by update: ProtocolParamUpdate) -> ParameterChangeGro
 /// Whether each body passes is decided as the ledger decides it, in exact rationals:
 /// `yes / (total − abstain) ≥ threshold`. The ratios and thresholds in the result are
 /// `Double`s for display only.
+///
+/// `drepStakeKnown` and `spoStakeKnown` say whether the backend reported the stake
+/// distributions behind the tallies. What a missing distribution, a missing committee state
+/// or an unknown parameter group leaves open is `unknown`, never a pass.
 func computeAcceptance(
     proposal: GovActionVotes,
     drepTally: DRepTally,
     spoTally: SPOTally,
     committeeTally: CommitteeTally,
     pp: ProtocolParameters,
-    committee: CommitteeStateInfo?
+    committee: CommitteeStateInfo?,
+    drepStakeKnown: Bool,
+    spoStakeKnown: Bool
 ) -> AcceptanceResult {
     let dvt = pp.dRepVotingThresholds
     let pvt = pp.poolVotingThresholds
@@ -306,6 +362,7 @@ func computeAcceptance(
     var spoRequired = true
     var committeeRequired = true
     var advisoryOnly = false
+    var groupsKnown = true
 
     switch proposal.govAction {
     case .noConfidence:
@@ -335,6 +392,8 @@ func computeAcceptance(
     case .parameterChangeAction(let action):
         // The highest threshold of every group the update touches.
         let groups = groupsTouched(by: action.protocolParamUpdate)
+        // Every parameter belongs to a DRep group. Without one there is no threshold to show.
+        groupsKnown = groups.network || groups.economic || groups.technical || groups.governance
         var dt = zero
         if groups.network { dt = higher(dt, dvt.ppNetworkGroup) }
         if groups.economic { dt = higher(dt, dvt.ppEconomicGroup) }
@@ -356,10 +415,6 @@ func computeAcceptance(
         advisoryOnly = true
     }
 
-    if committeeNoConfidenceState {
-        committeeRequired = false
-    }
-
     // DRep ratio
     let drepDenom = BigInt(drepTally.activeTotal) + BigInt(drepTally.alwaysNCPower) - BigInt(drepTally.abstainPower)
     let drepNumerator: BigInt = {
@@ -378,29 +433,53 @@ func computeAcceptance(
     let ccDenom = BigInt(committeeTally.activeMembers) - BigInt(committeeTally.abstainCount)
     let ccNumerator = BigInt(committeeTally.yesCount)
 
-    let drepPassed = !drepRequired || meets(drepNumerator, drepDenom, drepThreshold)
-    let spoPassed = !spoRequired || meets(spoNumerator, spoDenom, spoThreshold)
-    let committeePassed = !committeeRequired || meets(ccNumerator, ccDenom, committeeThreshold)
+    // From protocol version 10 a committee below its minimum size cannot approve anything.
+    let committeeTooSmall = committee.map(committeeHotKeysKnown) == true
+        && !committeeNoConfidenceState && protocolMajor >= 10
+        && committeeTally.activeMembers < Int(pp.committeeMinSize)
+
+    let drepVerdict: Verdict = !drepRequired ? .pass
+        : !drepStakeKnown || !groupsKnown ? .unknown
+        : Verdict(meets(drepNumerator, drepDenom, drepThreshold))
+    let spoVerdict: Verdict = !spoRequired ? .pass
+        : !spoStakeKnown ? .unknown
+        : Verdict(meets(spoNumerator, spoDenom, spoThreshold))
+    let committeeVerdict: Verdict
+    if !committeeRequired {
+        committeeVerdict = .pass
+    } else if let committee {
+        if !committeeHotKeysKnown(committee) {
+            committeeVerdict = .unknown
+        } else if committeeNoConfidenceState || committeeTooSmall {
+            // An action that needs the committee waits until there is one again.
+            committeeVerdict = .fail
+        } else {
+            committeeVerdict = Verdict(meets(ccNumerator, ccDenom, committeeThreshold))
+        }
+    } else {
+        committeeVerdict = .unknown
+    }
 
     let drepRatio = ratio(drepNumerator, drepDenom)
     let spoRatio = ratio(spoNumerator, spoDenom)
     let committeeRatio = ratio(ccNumerator, ccDenom)
 
     return AcceptanceResult(
-        drepPassed: drepPassed,
+        drepVerdict: drepVerdict,
         drepThreshold: display(drepThreshold),
         drepRatio: drepRatio,
         drepRequired: drepRequired,
-        spoPassed: spoPassed,
+        spoVerdict: spoVerdict,
         spoThreshold: display(spoThreshold),
         spoRatio: spoRatio,
         spoRequired: spoRequired,
-        committeePassed: committeePassed,
+        committeeVerdict: committeeVerdict,
         committeeThreshold: display(committeeThreshold),
         committeeRatio: committeeRatio,
         committeeRequired: committeeRequired,
         advisoryOnly: advisoryOnly,
-        committeeNoConfidenceState: committeeNoConfidenceState
+        committeeNoConfidenceState: committeeNoConfidenceState,
+        committeeTooSmall: committeeTooSmall
     )
 }
 
@@ -625,7 +704,9 @@ func printVoteTally(
         spoTally: spo,
         committeeTally: cc,
         pp: pp,
-        committee: committee
+        committee: committee,
+        drepStakeKnown: drepDistr != nil,
+        spoStakeKnown: spoDistr != nil
     )
 
     if let banner = voterAnswerBanner(voter: voterHighlight, in: votes, committee: committee) {
@@ -638,11 +719,14 @@ func printVoteTally(
     var gaps: [TerminalText] = []
     if drepDistr == nil { gaps.append("DRep stake distribution unavailable — DRep power columns show 0.") }
     if spoDistr == nil { gaps.append("SPO stake distribution unavailable — SPO power columns show 0.") }
-    if committee == nil { gaps.append("Committee state unavailable — committee row may be inaccurate.") }
+    if committee == nil { gaps.append("Committee state unavailable — whether the committee approves is unknown.") }
     if !gaps.isEmpty {
         noora.info(.alert("Backend coverage gaps:", takeaways: gaps))
     }
 
+    if acceptance.committeeTooSmall {
+        spacedPrint("\(.danger("The committee has fewer active members than the minimum of \(pp.committeeMinSize), so it cannot approve."))")
+    }
     if acceptance.committeeNoConfidenceState {
         spacedPrint("\(.danger("We are currently in the 'No Confidence' state!"))")
     }
@@ -679,7 +763,7 @@ private func printTallyTable(
         alwPower: drep.alwaysNCPower,
         ratio: acceptance.drepRatio,
         threshold: acceptance.drepThreshold,
-        passed: acceptance.drepPassed,
+        verdict: acceptance.drepVerdict,
         required: acceptance.drepRequired
     ))
     rows.append(contentsOf: classRows(
@@ -689,14 +773,14 @@ private func printTallyTable(
         alwPower: nil,
         ratio: acceptance.spoRatio,
         threshold: acceptance.spoThreshold,
-        passed: acceptance.spoPassed,
+        verdict: acceptance.spoVerdict,
         required: acceptance.spoRequired
     ))
     rows.append(committeeRow(
         counts: (committee.yesCount, committee.noCount, committee.abstainCount),
         ratio: acceptance.committeeRatio,
         threshold: acceptance.committeeThreshold,
-        passed: acceptance.committeePassed,
+        verdict: acceptance.committeeVerdict,
         required: acceptance.committeeRequired
     ))
 
@@ -708,8 +792,7 @@ private func printTallyTable(
     if acceptance.advisoryOnly {
         acceptCell = "\(.muted("N/A"))"
     } else {
-        let pass = acceptance.drepPassed && acceptance.spoPassed && acceptance.committeePassed
-        acceptCell = pass ? "\(.success("✅"))" : "\(.danger("❌"))"
+        acceptCell = acceptance.fullApproval.label
     }
     spacedPrint("\(.primary("Full approval of the proposal:")) \(acceptCell)")
 }
@@ -724,11 +807,10 @@ private func classRows(
     alwPower: UInt64?,
     ratio: Double,
     threshold: Double,
-    passed: Bool,
+    verdict: Verdict,
     required: Bool
 ) -> [TableRow] {
     if required {
-        let icon: TerminalText = passed ? "\(.success("✅"))" : "\(.danger("❌"))"
         let countRow: TableRow = [
             "\(.primary(label))",
             "\(.primary("\(counts.0)"))",
@@ -737,7 +819,7 @@ private func classRows(
             alwPower.map { "\(.primary(formatShortAda($0)))" } ?? "\(.muted("—"))",
             "\(.muted(formatPct(threshold)))",
             "\(.primary(formatPct(ratio)))",
-            icon,
+            verdict.label,
         ]
         let powerRow: TableRow = [
             "",
@@ -768,11 +850,10 @@ private func committeeRow(
     counts: (Int, Int, Int),
     ratio: Double,
     threshold: Double,
-    passed: Bool,
+    verdict: Verdict,
     required: Bool
 ) -> TableRow {
     if required {
-        let icon: TerminalText = passed ? "\(.success("✅"))" : "\(.danger("❌"))"
         return [
             "\(.primary("Committee"))",
             "\(.primary("\(counts.0)"))",
@@ -781,7 +862,7 @@ private func committeeRow(
             "\(.muted("—"))",
             "\(.muted(formatPct(threshold)))",
             "\(.primary(formatPct(ratio)))",
-            icon,
+            verdict.label,
         ]
     } else {
         return [

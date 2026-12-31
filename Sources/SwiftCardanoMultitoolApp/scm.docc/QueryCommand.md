@@ -88,6 +88,8 @@ scm query asset-meta myPolicy.MYTOK.asset
 
 The positional argument is an asset subject (56–120 hex chars: policy ID + asset name hex) or a path to a `.asset` JSON sidecar file produced by `scm asset`.
 
+The entry is shown as attested only when it is for the requested asset, has a policy that matches the asset, and every field has a valid signature. Otherwise the output says what is missing.
+
 ## Stake pools
 
 ### stake-pool
@@ -227,6 +229,9 @@ scm query vote --action-type treasury-withdrawal --all
 | `--action-id` | Filter to one governance action: bech32, hex, or `<txHash>#<index>`. |
 | `--action-type` | Filter by type: `parameter-change`, `hard-fork`, `treasury-withdrawal`, `no-confidence`, `update-committee`, `new-constitution`, `info`. |
 | `--all` | Include historical (expired/dropped/enacted) actions, not just active ones. |
+| `--allow-private-hosts` | Allow anchors to be downloaded from loopback, private or link-local addresses. |
+
+The table shows for each voter group whether it reaches its threshold, or `unknown` when the backend does not report the stake or committee state that this needs. An action counts as approved only when every group that votes on it is known to reach its threshold.
 
 ### calidus-key
 

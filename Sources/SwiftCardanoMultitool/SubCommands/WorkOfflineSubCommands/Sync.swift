@@ -45,6 +45,7 @@ extension WorkOfflineMainCommand {
             }
 
             try FileUtils.checkFileExists(inFile)
+            _ = try getCardanoConfig(config: config)
 
             let context = try await getContext(config: config)
             try await printContextInfo(config: config, context: context)
@@ -73,6 +74,10 @@ extension WorkOfflineMainCommand {
                 throw ExitCode.validationFailure
             }
 
+            if let address = addressInfo.address {
+                try await requireSameNetwork(config: config, context: context, addresses: [("address", address)])
+            }
+
             // Refresh protocol data while online
             let protocolParameters = try await noora.progressStep(
                 message: "Querying protocol parameters...",
@@ -83,7 +88,7 @@ extension WorkOfflineMainCommand {
                 return try await context.protocolParameters()
             }
 
-            let network = config.cardano?.network ?? .preview
+            let network = try getCardanoConfig(config: config).network
 
             transfer.protocol.protocolParameters = protocolParameters
             transfer.protocol.era = try await context.era()

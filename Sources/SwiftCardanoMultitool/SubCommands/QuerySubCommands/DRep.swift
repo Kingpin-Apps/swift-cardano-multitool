@@ -18,6 +18,8 @@ extension QueryMainCommand {
         @Argument(help: "DRep identifier: bech32 (drep1…, drep_script1…, drep_always_abstain, drep_always_no_confidence), hex hash, or .drep / .drep.id / .drep.vkey file.")
         var drep: SwiftCardanoCore.DRep? = nil
 
+        @OptionGroup var fetchOptions: RemoteFetchOptions
+
         mutating func wizard() async throws {
             drep = try await getDRep(title: "DRep to query")
         }
@@ -86,7 +88,7 @@ extension QueryMainCommand {
             // and the DRep published an anchor.
             if config.mode != .offline, info.status == .registered, let anchor = info.anchor {
                 print()
-                try await verifyDRepAnchor(anchor: anchor, config: config)
+                try await verifyDRepAnchor(anchor: anchor, config: config, allowPrivateHosts: fetchOptions.allowPrivateHosts)
             }
 
             // Explorer link — every concrete explorer currently throws notImplemented for viewDRep

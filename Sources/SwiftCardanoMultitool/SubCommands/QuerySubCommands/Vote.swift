@@ -31,6 +31,8 @@ extension QueryMainCommand {
               help: "Show every governance action with full tallies, including historical (expired/dropped/enacted) ones. Without this flag only active proposals are listed.")
         var showAll: Bool = false
 
+        @OptionGroup var fetchOptions: RemoteFetchOptions
+
         mutating func wizard(into resolvedVoter: inout VoterFilter) async throws {
             // Voter filter
             resolvedVoter = try await getVoter(title: "Voter filter")
@@ -134,7 +136,7 @@ extension QueryMainCommand {
             ) { _ in try await context.epoch() }
 
             // Stake distributions + committee state — optional via try? so backends that
-            // don't implement them surface as 0-power tallies with a backend-gap warning
+            // don't implement them surface as an unknown verdict with a backend-gap warning
             // rather than failing the whole subcommand.
             let drepDistr = try? await noora.progressStep(
                 message: "Querying DRep stake distribution...",
@@ -238,7 +240,7 @@ extension QueryMainCommand {
                     proposals = voterFiltered
                 } else {
                     let activeOnly = voterFiltered.filter {
-                        isActive($0, currentEpoch: UInt64(currentEpoch))
+                        isActive($0, currentEpoch: UInt64(clamping: currentEpoch))
                     }
                     hiddenHistoricalCount = voterFiltered.count - activeOnly.count
                     proposals = activeOnly
@@ -292,7 +294,7 @@ extension QueryMainCommand {
                 let skipAnchor = ProcessInfo.processInfo.environment["SCM_SKIP_ANCHOR"] == "1"
                 if let anchor = votes.anchor, config.mode != .offline, !skipAnchor {
                     print()
-                    try await verifyAnchor(anchor: anchor, config: config, kind: .voteRationale)
+                    try await verifyAnchor(anchor: anchor, config: config, kind: .voteRationale, allowPrivateHosts: fetchOptions.allowPrivateHosts)
                 } else if votes.anchor != nil, skipAnchor {
                     spacedPrint("\(.muted("(Anchor verification skipped — SCM_SKIP_ANCHOR=1)"))")
                 }

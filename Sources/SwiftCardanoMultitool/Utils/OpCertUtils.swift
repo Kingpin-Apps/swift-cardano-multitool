@@ -207,8 +207,8 @@ public struct OpCertUtils {
             return try await context.kesPeriodInfo(pool: poolOperator, opCert: nil)
         }
         
-        let poolName = poolInfo.poolParams.poolMetadata?.name ?? "Unknown"
-        let poolTicker = poolInfo.poolParams.poolMetadata?.ticker ?? "???"
+        let poolName = (poolInfo.poolParams.poolMetadata?.name ?? "Unknown").displaySafe()
+        let poolTicker = (poolInfo.poolParams.poolMetadata?.ticker ?? "???").displaySafe()
         
         spacedPrint("Got the information back for the Pool: \(.success("\(poolName) (\(poolTicker))"))\n")
         
@@ -217,7 +217,7 @@ public struct OpCertUtils {
             
             spacedPrint("The last known OpCertCounter on the chain is: \(.success("\(counterValue)"))\n")
             
-            let nextChainOpCertCount = counterValue + 1
+            let nextChainOpCertCount = counterValue.addingClamped(1)
             
             noora.info(.alert(
                 "Next OpCert Counter Recommendation",
@@ -225,8 +225,8 @@ public struct OpCertUtils {
                     "If you want to create a new OpCert on an offline machine,",
                     "you should use the counter \(nextChainOpCertCount) for your next one:",
                     "",
-                    "  scm generate kes-keys --pool-name <poolName>",
-                    "  scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    "  scm generate node-kes-keys --pool-name <poolName>",
+                    "  scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ]
             ))
         } else {
@@ -252,9 +252,10 @@ public struct OpCertUtils {
         slotLength: Decimal,
         currentSlot: Int
     ) -> Bool {
-        let expireKESPeriod = onDiskKESStart + maxKESEvolutions
+        let expireKESPeriod = onDiskKESStart.addingClamped(maxKESEvolutions)
         // The slot the KES key expires at, and the seconds between it and now.
-        let expireSlot = expireKESPeriod * slotsPerKESPeriod
+        let (slots, overflow) = expireKESPeriod.multipliedReportingOverflow(by: slotsPerKESPeriod)
+        let expireSlot = overflow ? Int.max : slots
         func seconds(_ slots: Int) -> Int {
             NSDecimalNumber(decimal: Decimal(slots) * slotLength).intValue
         }
@@ -321,7 +322,7 @@ public struct OpCertUtils {
             if kesError {
                 noora.warning(.alert(
                     "Please generate a new OpCertFile with the same CounterNumber \(nextChainOpCertCount) because of the KES-Error.",
-                    takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ))
             }
             return true
@@ -333,7 +334,7 @@ public struct OpCertUtils {
             
             noora.warning(.alert(
                 "Please use the CounterNumber \(nextChainOpCertCount) to generate a correct new OpCertFile.",
-                takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
             ))
             return false
         }
@@ -360,7 +361,7 @@ public struct OpCertUtils {
             if kesError {
                 noora.warning(.alert(
                     "Please generate a new OpCertFile with the next CounterNumber \(nextChainOpCertCount) because of the KES-Error.",
-                    takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ))
             }
             return true
@@ -374,7 +375,7 @@ public struct OpCertUtils {
             if kesError {
                 noora.warning(.alert(
                     "Please generate a new OpCertFile with the next CounterNumber \(nextChainOpCertCount) because of the KES-Error.",
-                    takeaway: "Run: scm generate kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-opcert-counter \(nextChainOpCertCount)"
+                    takeaway: "Run: scm generate node-kes-keys --pool-name <poolName> && scm generate node-operational-certificate --pool-name <poolName> --use-op-cert-counter \(nextChainOpCertCount)"
                 ))
             }
             return true

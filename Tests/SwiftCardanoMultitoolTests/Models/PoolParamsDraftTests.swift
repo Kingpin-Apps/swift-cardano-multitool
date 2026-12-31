@@ -23,6 +23,16 @@ struct PoolRelayArgumentTests {
         #expect(PoolRelay(argument: "ftp:relay.example.com:21") == nil)
     }
 
+    @Test("a port that is not a port is an error, not left out")
+    func refusesInvalidPort() throws {
+        for port in ["abc", "70000", "-1"] {
+            #expect(throws: (any Error).self) {
+                _ = try PoolRelay(type: .dns, host: "relay.example.com", port: port, hostType: .single).toRelay()
+            }
+        }
+        _ = try PoolRelay(type: .dns, host: "relay.example.com", port: nil, hostType: .single).toRelay()
+    }
+
     @Test("round-trips through ledger relays")
     func roundTrips() throws {
         for argument in ["ipv4:10.0.0.2:6000", "ipv6:[2001:db8::1]:3001", "dns:relay.example.com:3001", "srv:_cardano._tcp.example.com"] {

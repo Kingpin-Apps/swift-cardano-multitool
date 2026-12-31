@@ -53,7 +53,7 @@ import Configuration
 @Suite("Blockfrost-compatible provider environment variables")
 struct BlockfrostProviderEnvironmentTests {
     @Test("BLOCKFROST_PROVIDER and BLOCKFROST_BASE_URL are read from the environment")
-    func environment() {
+    func environment() throws {
         let reader = ConfigReader(providers: [
             EnvironmentVariablesProvider(environmentVariables: [
                 "BLOCKFROST_PROJECT_ID": "iagi_abc",
@@ -61,7 +61,7 @@ struct BlockfrostProviderEnvironmentTests {
                 "BLOCKFROST_BASE_URL": "http://localhost:3000",
             ])
         ])
-        let cfg = MultitoolConfig(config: reader)
+        let cfg = try MultitoolConfig(config: reader)
         #expect(cfg.blockfrostProjectId == "iagi_abc")
         #expect(cfg.blockfrostProvider == "iagon_insight")
         #expect(cfg.blockfrostBaseUrl == "http://localhost:3000")

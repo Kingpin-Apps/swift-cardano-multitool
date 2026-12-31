@@ -76,7 +76,7 @@ struct FilePathPrompt {
     /// Suggestions shown at once; the list scrolls with the highlight.
     var maxVisibleSuggestions = 8
 
-    private let terminal = Terminal()
+    private let terminal = Terminal(signalBehavior: .none)
     private let renderer = Renderer()
     private let pipeline = StandardOutputPipeline()
 

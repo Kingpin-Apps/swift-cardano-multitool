@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import ArgumentParser
 import Noora
 import SystemPackage
@@ -82,21 +79,80 @@ func isValidAssetSubject(_ value: String) -> Bool {
 // MARK: - HTTP fetch
 
 /// Fetch and decode asset metadata from `<registryURL>/<subject>`. Returns the decoded
-/// entry and the raw response bytes; nil metadata signals an empty body (the registry's
-/// "no data found" convention).
+/// entry and the raw response bytes; nil metadata signals that the registry has no entry,
+/// which it says with a 404 or an empty body. An entry for another subject is an error.
+///
+/// The registry comes from the user's config, so it may be on a private network. A public
+/// registry may not redirect there.
 func fetchAssetMetadata(subject: String, registryURL: URL) async throws -> (GoguenRegistryEntry?, Data) {
-    let fullURL = registryURL.appendingPathComponent(subject)
-
-    let (data, _) = try await URLSession.shared.data(from: fullURL)
+    let data: Data
+    do {
+        data = try await RemoteFetch.data(
+            from: registryURL.appendingPathComponent(subject),
+            allowPrivateHosts: RemoteFetch.isPrivate(registryURL)
+        )
+    } catch RemoteFetchError.status(404) {
+        return (nil, Data())
+    }
 
     let trimmed = String(data: data, encoding: .utf8)?
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmed?.isEmpty ?? true {
+    if data.isEmpty || trimmed?.isEmpty == true {
         return (nil, data)
     }
 
     let entry = try JSONDecoder().decode(GoguenRegistryEntry.self, from: data)
+    guard entry.subject?.value.lowercased() == subject.lowercased() else {
+        throw SwiftCardanoMultitoolError.operationError(
+            "The registry answered with an entry for \((entry.subject?.value ?? "no subject").displaySafe()), not for \(subject)."
+        )
+    }
     return (entry, data)
+}
+
+// MARK: - Attestation
+
+/// How far the signatures of a registry entry prove that the token's issuer wrote it.
+enum AssetAttestation: Equatable {
+    /// The keys of the asset's own policy signed every field.
+    case attested
+    /// These fields have no signature at all.
+    case unsigned([String])
+    /// Every field is signed, but the entry has no policy, so nothing ties the keys to the asset.
+    case unknownSigners
+    /// A signature, the policy or the subject is wrong.
+    case invalid([String])
+
+    init(_ entry: GoguenRegistryEntry, subject: String) {
+        var problems = entry.validate(options: .lenient)
+            .filter { $0 != .missingPolicy }  // reported as `unknownSigners` below
+            .map(\.description)
+        if let entrySubject = entry.subject, entrySubject.value.lowercased() != subject.lowercased() {
+            problems.append("The entry is for another subject: \(entrySubject.value)")
+        }
+        guard problems.isEmpty else {
+            self = .invalid(problems)
+            return
+        }
+
+        let signatures: [(String, Int?)] = [
+            ("name", entry.name?.signatures.count),
+            ("description", entry.description?.signatures.count),
+            ("ticker", entry.ticker?.signatures.count),
+            ("url", entry.url?.signatures.count),
+            ("logo", entry.logo?.signatures.count),
+            ("decimals", entry.decimals?.signatures.count),
+        ]
+        let present = signatures.filter { $0.1 != nil }
+        let unsigned = present.filter { $0.1 == 0 }.map(\.0)
+        if !unsigned.isEmpty || present.isEmpty {
+            self = .unsigned(unsigned)
+        } else if entry.policy == nil {
+            self = .unknownSigners
+        } else {
+            self = .attested
+        }
+    }
 }
 
 // MARK: - Display
@@ -108,22 +164,23 @@ func printAssetMetadata(_ entry: GoguenRegistryEntry, subject: String) throws {
     spacedPrint("Server Response: \(.success("✓ Valid JSON"))")
 
     printAttested(label: "       Name", attested: entry.name) {
-        "\(.primary($0.value))"
+        "\(.primary($0.value.displaySafe()))"
     }
     printAttested(label: "Description", attested: entry.description) {
-        "\(.primary($0.value))"
+        "\(.primary($0.value.displaySafe()))"
     }
     printAttested(label: "     Ticker", attested: entry.ticker) {
-        "\(.primary($0.value))"
+        "\(.primary($0.value.displaySafe()))"
     }
     printAttested(label: "        URL", attested: entry.url) {
-        "\(.link(title: $0.value.absoluteString, href: $0.value.absoluteString))"
+        let url = $0.value.absoluteString.displaySafe()
+        return "\(.link(title: url, href: url))"
     }
     printAttested(label: "   Decimals", attested: entry.decimals) {
         "\(.primary("\($0.value)"))"
     }
     printLogoProperty(entry.logo, subject: subject)
-    printValidationStatus(entry)
+    printValidationStatus(AssetAttestation(entry, subject: subject))
 }
 
 private func printAttested<P: WellKnownProperty>(
@@ -158,15 +215,22 @@ private func printLogoProperty(_ attested: Attested<WellKnown.Logo>?, subject: S
     spacedPrint("\(.muted("    LogoPNG:")) \(.primary("\(pngData.count) bytes")) \(.muted("(Seq: \(attested.sequenceNumber.value), extracted to \(tmpFile.path))"))")
 }
 
-private func printValidationStatus(_ entry: GoguenRegistryEntry) {
-    let issues = entry.validate(options: .lenient)
-    if issues.isEmpty {
-        spacedPrint(" Validation: \(.success("✓ all attestations + policy match"))")
-        return
-    }
-    spacedPrint(" Validation: \(.danger("\(issues.count) issue(s)"))")
-    for issue in issues {
-        spacedPrint("             \(.muted("•")) \(.danger("\(issue.description)"))")
+private func printValidationStatus(_ attestation: AssetAttestation) {
+    switch attestation {
+        case .attested:
+            spacedPrint(" Validation: \(.success("✓ all attestations + policy match"))")
+        case .unsigned(let fields):
+            let which = fields.isEmpty ? "the entry has no fields" : "no signature for \(fields.joined(separator: ", "))"
+            spacedPrint(" Validation: \(.danger("not signed: \(which)"))")
+            spacedPrint("             \(.muted("Nothing shows that the issuer of the asset wrote this entry."))")
+        case .unknownSigners:
+            spacedPrint(" Validation: \(.danger("signed, but the entry has no policy to compare the keys with"))")
+            spacedPrint("             \(.muted("Nothing shows that the issuer of the asset wrote this entry."))")
+        case .invalid(let problems):
+            spacedPrint(" Validation: \(.danger("\(problems.count) issue(s)"))")
+            for problem in problems {
+                spacedPrint("             \(.muted("•")) \(.danger(problem.displaySafe()))")
+            }
     }
 }
 

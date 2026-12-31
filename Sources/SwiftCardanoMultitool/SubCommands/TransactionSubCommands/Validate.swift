@@ -219,11 +219,11 @@ extension TransactionMainCommand {
                     
                     var errorsText: [TerminalText] = []
                     errorsText.append("\(.danger("[\(error.kind.description)]"))")
-                    errorsText.append("▸ \(error.message)")
-                    errorsText.append(" ↳ Field: \(.muted(error.fieldPath))")
+                    errorsText.append("▸ \(error.message.displaySafe())")
+                    errorsText.append(" ↳ Field: \(.muted(error.fieldPath.displaySafe()))")
                     
                     if let hint = error.hint {
-                        errorsText.append(" ↳ Hint: \(.info(hint))\n")
+                        errorsText.append(" ↳ Hint: \(.info(hint.displaySafe()))\n")
                     }
                     
                     for line in errorsText {
@@ -245,11 +245,11 @@ extension TransactionMainCommand {
                 for warning in warnings {
                     var warningsText: [TerminalText] = []
                     warningsText.append("\(.accent("[\(warning.kind.description)]"))")
-                    warningsText.append("▸ \(warning.message)")
-                    warningsText.append(" ↳ Field: \(.muted(warning.fieldPath))")
+                    warningsText.append("▸ \(warning.message.displaySafe())")
+                    warningsText.append(" ↳ Field: \(.muted(warning.fieldPath.displaySafe()))")
 
                     if let hint = warning.hint {
-                        warningsText.append(" ↳ Hint: \(.info(hint))\n")
+                        warningsText.append(" ↳ Hint: \(.info(hint.displaySafe()))\n")
                     }
                     
                     for line in warningsText {

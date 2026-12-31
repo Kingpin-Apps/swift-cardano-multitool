@@ -78,6 +78,14 @@ struct CanonizeTests {
         #expect(cmd.dataFile?.string == "/tmp/doc.jsonld")
         #expect(cmd.outCanonized?.string == "/tmp/doc.nq")
     }
+
+    @Test("fails when asked for the canonical document, which it cannot write")
+    func outCanonizedFails() async throws {
+        var cmd = try GovernanceMainCommand.Canonize.parse([
+            "--data", #"{"@context":{},"body":{"title":"x"}}"#, "--out-canonized", "/tmp/doc.nq",
+        ])
+        await #expect(throws: ValidationError.self) { try await cmd.run() }
+    }
 }
 
 @Suite("GovernanceMainCommand.CIP129Command")

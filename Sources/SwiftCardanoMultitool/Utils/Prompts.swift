@@ -682,15 +682,24 @@ func promptFilePath(
 
 /// Ask whether to submit a transaction to the network.
 ///
-/// Returns `true` without asking when `skip` is set (`--yes`) or the session is
-/// not interactive.
+/// Returns `true` without asking when `skip` is set (`--yes`). Without a terminal to ask
+/// on, only `--yes` counts as a confirmation.
+///
 /// - Parameters:
 ///   - skip: `true` when the caller passed `--yes`.
 ///   - question: The question to show.
 ///   - description: More detail, shown under the question in the Noora prompt.
+///   - interactive: Whether there is a terminal to ask on.
 /// - Returns: `true` to submit.
-func confirmSubmission(skip: Bool, question: String, description: String) -> Bool {
-    if skip || !isInteractiveSession() { return true }
+/// - Throws: `ValidationError` naming `--yes` when the question cannot be asked.
+func confirmSubmission(
+    skip: Bool,
+    question: String,
+    description: String,
+    interactive: Bool = isInteractiveSession()
+) throws -> Bool {
+    try requireSubmissionCanBeConfirmed(yes: skip, interactive: interactive)
+    if skip { return true }
     return askForConfirmation(title: "Confirm Submission", question: question, description: description)
 }
 

@@ -21,6 +21,9 @@ struct ToolInstallOptions: ParsableArguments {
 
     @Flag(name: .shortAndLong, help: "Update the installed tool to the latest release without asking for confirmation.")
     var update = false
+
+    @Flag(help: "Install a release file even when GitHub gives no SHA-256 digest to check it with.")
+    var allowUnverified = false
 }
 
 /// A subcommand that installs or updates one tool.
@@ -73,6 +76,9 @@ extension ToolInstallCommand {
                 title: "Update", question: question, description: description, skipFlag: "--update"
             )
         }
+
+        let allowUnverified = options.allowUnverified
+        installer.download = { try await downloadAsset($0, to: $1, allowUnverified: allowUnverified) }
 
         switch try await installer.run() {
             case .installed(let binary):

@@ -27,7 +27,7 @@ extension GenerateMainCommand {
         @Option(name: .shortAndLong, help: "Policy index for HW or mnemonic derivation (CIP-1855 policy index).")
         var subAccount: Int? = nil
 
-        @Option(name: .shortAndLong, help: "The mnemonic phrase to use for generating the keys. If not provided, a new mnemonic will be generated.")
+        @Option(name: .shortAndLong, help: MnemonicUtils.optionHelp)
         var mnemonics: String? = nil
 
         @Option(name: .shortAndLong, help: "The language for the mnemonic phrase. Options are: \(Language.allCases.map { $0.rawValue }.joined(separator: ", ")).")
@@ -46,6 +46,8 @@ extension GenerateMainCommand {
         var slotLimit: UInt64? = nil
 
         mutating func validate() throws {
+            try MnemonicUtils.validate(mnemonics)
+
             switch keyGenMethod {
                 case .hw, .mnemonics:
                     if subAccount == nil {
@@ -229,28 +231,6 @@ extension GenerateMainCommand {
                 print("\n")
             }
 
-            func saveMnemonics(_ phrase: String, to path: FilePath) throws {
-                do {
-                    try phrase.toData.write(
-                        to: URL(fileURLWithPath: path.string),
-                        options: .atomic
-                    )
-                    print(noora.format(
-                        "Mnemonics written to file: \(pathComponent(path.string))"
-                    ))
-                } catch {
-                    noora.error(
-                        .alert(
-                            "Could not write file: \(path.string). \(error)",
-                            takeaways: [
-                                "Make sure you have write permissions to the file path"
-                            ]
-                        )
-                    )
-                    throw ExitCode.failure
-                }
-            }
-
             // MARK: - Generate key material
 
             if keyGenMethod == .cli {
@@ -368,104 +348,31 @@ extension GenerateMainCommand {
                     "Generating Policy-Key via Derivation-Path: \(.primary(derivationPath))"
                 ))
 
-                if let existing = mnemonics, !existing.isEmpty {
-                    print(noora.format("Using Mnemonics: \(.primary(existing))"))
-                } else {
-                    mnemonics = try HDWallet.generateMnemonic(
-                        language: language,
-                        wordCount: wordCount
-                    ).joined(separator: " ")
-                    print(noora.format("Created Mnemonics: \(.primary(mnemonics!))"))
-                }
+                let phrase = try MnemonicUtils.phrase(
+                    supplied: mnemonics,
+                    language: language,
+                    wordCount: wordCount
+                )
 
-                switch tool {
-                    case .swiftCardano:
-                        print(noora.format(
-                            "Using \(.primary("SwiftCardanoSigner")) to derive the policy key")
-                        )
+                print(noora.format(
+                    "Using \(.primary("SwiftCardano")) to derive the policy key")
+                )
 
-                        // CIP-1855 minting-policy key derivation, native via the
-                        // swift-cardano-signer library (path m/1855'/1815'/<ix>').
-                        let bundle = try Signer.Keygen.policy(
-                            mnemonic: mnemonics!.split(separator: " ").map(String.init),
-                            policyIndex: UInt32(subAccount!)
-                        )
+                // CIP-1855 minting-policy key (path m/1855'/1815'/<ix>'). The key is derived
+                // in this process for both tools, so the phrase never reaches another program.
+                let bundle = try Signer.Keygen.policy(
+                    mnemonic: phrase.words,
+                    policyIndex: UInt32(subAccount!)
+                )
 
-                        // Extended signing key (with chain code) + non-extended
-                        // payment verification key, matching the cardano-signer flow.
-                        try bundle.signingKey.save(to: policySKey.string)
-
-                        let policyVerificationKey: PaymentVerificationKey =
-                            try bundle.verificationKey.toNonExtended()
-                        try policyVerificationKey.save(to: policyVKey.string)
-
-                    default:
-                        print(noora.format(
-                            "Using \(.primary("cardano-signer")) to derive the policy key")
-                        )
-
-                        let signer = try await CardanoSigner(
-                            configuration: config.toSwiftCardanoUtilsConfig()
-                        )
-
-                        let responseJSON = try await signer.keygen(
-                            path: derivationPath,
-                            mnemonics: .words(mnemonics!),
-                            withChainCode: true,
-                            outputFormat: .jsonExtended,
-                            outSkey: policySKey
-                        )
-
-                        let signerResponse = try JSONSerialization.jsonObject(
-                            with: responseJSON.toData,
-                            options: []
-                        ) as! [String: Any]
-
-                        let extendedVKeyJSON = (signerResponse["output"] as! [String: Any])["vkey"] as! [String: String]
-                        let extendedVKeyData = try JSONEncoder().encode(extendedVKeyJSON)
-
-                        let tmpDir = FilePath(FileManager.default.temporaryDirectory.path)
-                        let tmpVKey = tmpDir.appending("temp.policy.extended.vkey")
-                        try extendedVKeyData.write(
-                            to: URL(fileURLWithPath: tmpVKey.string),
-                            options: .atomic
-                        )
-
-                        let cli = try await CardanoCLI(configuration: config.toSwiftCardanoUtilsConfig())
-                        let vkeyJSON = try await cli.key.nonExtendedKey(
-                            arguments: [
-                                "--extended-verification-key-file", FileUtils.absolutePath(tmpVKey).string,
-                                "--verification-key-file", "/dev/stdout"
-                            ]
-                        )
-
-                        var vkey = try JSONSerialization.jsonObject(
-                            with: vkeyJSON.toData,
-                            options: []
-                        ) as! [String: String]
-                        vkey["description"] = "Payment Verification Key"
-                        let vkeyData = try JSONEncoder().encode(vkey)
-
-                        do {
-                            try vkeyData.write(
-                                to: URL(fileURLWithPath: policyVKey.string),
-                                options: .atomic
-                            )
-                        } catch {
-                            noora.error(
-                                .alert(
-                                    "Could not write file: \(policyVKey.string). \(error)",
-                                    takeaways: [
-                                        "Make sure you have write permissions to the file path"
-                                    ]
-                                )
-                            )
-                            throw ExitCode.failure
-                        }
-                }
-
-                try saveMnemonics(mnemonics!, to: policyMnemonics)
-                try await FileUtils.fileLock(policyMnemonics)
+                // The phrase first: without it a new key could not be recovered.
+                try MnemonicUtils.save(phrase, to: policyMnemonics)
+                _ = try MnemonicUtils.save(
+                    bundle,
+                    verificationKey: PaymentVerificationKey.self,
+                    skey: policySKey,
+                    vkey: policyVKey
+                )
             }
             else {
                 noora.error(

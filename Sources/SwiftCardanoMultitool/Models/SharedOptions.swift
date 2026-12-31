@@ -37,8 +37,8 @@ struct SharedTransactionOptions: ParsableArguments {
     @Option(name: .long, help: "Message encryption mode. Options: basic")
     var encryption: TransactionMessage.EncryptionMode?
     
-    @Option(name: .long, help: "Passphrase for message encryption (default: cardano)")
-    var passphrase: String = "cardano"
+    @Option(name: .long, help: "Passphrase for message encryption. Without it the public default 'cardano' is used, and anyone can read the message. A flag value is visible in the process list and shell history.")
+    var passphrase: String = TransactionMessage.publicPassphrase
     
     @Option(name: .long, parsing: .upToNextOption, help: "Path(s) to JSON metadata file(s). Can be specified multiple times.")
     var metadataJson: [FilePath] = []
@@ -70,7 +70,7 @@ struct SharedTransactionOptions: ParsableArguments {
     @Flag(help: "Submit the transaction to the blockchain (requires signing)")
     var submit = false
 
-    @Flag(name: .long, help: "With --submit, submit without asking for confirmation.")
+    @Flag(name: .long, help: "With --submit, submit without asking for confirmation. Required when there is no terminal to ask on.")
     var yes = false
 
     // MARK: - Time To Live

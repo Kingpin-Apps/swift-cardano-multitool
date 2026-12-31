@@ -30,10 +30,10 @@ struct FileUtilsTests {
     }
 
     @Test("absolutePath resolves a relative path against the current directory")
-    func absolutePathResolvesRelative() throws {
+    func absolutePathResolvesRelative() async throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        WorkingDirectory.withCurrent(dir.path) {
+        await WorkingDirectory.withCurrent(dir.path) {
             let cwd = FilePath(FileManager.default.currentDirectoryPath)
             #expect(FileUtils.absolutePath("k.skey") == cwd.appending("k.skey"))
             #expect(FileUtils.absolutePath("sub/k.skey") == cwd.appending("sub/k.skey"))
@@ -380,24 +380,24 @@ struct FileUtilsSearchLatestFileTests {
     }
 
     @Test("returns the lexicographically latest match")
-    func returnsLatestMatch() throws {
+    func returnsLatestMatch() async throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         for name in ["pool.a-2026.tx", "pool.b-2025.tx", "pool.c-2027.tx", "other.txt"] {
             try Data("x".utf8).write(to: dir.appendingPathComponent(name))
         }
-        let latest = try WorkingDirectory.withCurrent(dir.path) {
+        let latest = try await WorkingDirectory.withCurrent(dir.path) {
             try FileUtils.searchLatestFile(startswith: "pool", contains: "-", endswith: "tx")
         }
         #expect(latest?.lastComponent?.string == "pool.c-2027.tx")
     }
 
     @Test("returns nil and warns when no file matches the pattern")
-    func returnsNilWhenNoMatch() throws {
+    func returnsNilWhenNoMatch() async throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data("x".utf8).write(to: dir.appendingPathComponent("other.txt"))
-        let latest = try WorkingDirectory.withCurrent(dir.path) {
+        let latest = try await WorkingDirectory.withCurrent(dir.path) {
             try FileUtils.searchLatestFile(startswith: "pool", contains: "-", endswith: "tx")
         }
         #expect(latest == nil)

@@ -27,6 +27,8 @@ extension HashMainCommand {
         @Option(name: [.customShort("u"), .customLong("drep-metadata-url")], help: "URL of the DRep metadata file to hash (HTTP(S) and IPFS).")
         var metadataUrl: String? = nil
 
+        @OptionGroup var fetchOptions: RemoteFetchOptions
+
         @Option(name: .customLong("expected-hash"), help: "Expected hash; fails when the computed hash differs.")
         var expectedHash: String? = nil
 
@@ -42,7 +44,8 @@ extension HashMainCommand {
         }
 
         mutating func run() async throws {
-            var input = MetadataHashInput(kind: .drep, file: metadataFile, url: metadataUrl, expectedHash: expectedHash, tool: tool)
+            var input = MetadataHashInput(kind: .drep, file: metadataFile, url: metadataUrl, expectedHash: expectedHash, tool: tool,
+                                          allowPrivateHosts: fetchOptions.allowPrivateHosts)
             try await input.run(outFile: outFile)
         }
     }
@@ -70,6 +73,8 @@ extension HashMainCommand {
         @Option(name: [.customShort("u"), .customLong("pool-metadata-url")], help: "URL of the pool metadata file to hash (HTTP(S) and IPFS).")
         var metadataUrl: String? = nil
 
+        @OptionGroup var fetchOptions: RemoteFetchOptions
+
         @Option(name: .customLong("expected-hash"), help: "Expected hash; fails when the computed hash differs.")
         var expectedHash: String? = nil
 
@@ -85,7 +90,8 @@ extension HashMainCommand {
         }
 
         mutating func run() async throws {
-            var input = MetadataHashInput(kind: .pool, file: metadataFile, url: metadataUrl, expectedHash: expectedHash, tool: tool)
+            var input = MetadataHashInput(kind: .pool, file: metadataFile, url: metadataUrl, expectedHash: expectedHash, tool: tool,
+                                          allowPrivateHosts: fetchOptions.allowPrivateHosts)
             try await input.run(outFile: outFile)
         }
     }
@@ -107,6 +113,7 @@ struct MetadataHashInput {
     var url: String?
     var expectedHash: String?
     var tool: Tool?
+    var allowPrivateHosts = false
 
     static func validate(file: FilePath?, url: String?, expectedHash: String?, fileFlag: String, urlFlag: String) throws {
         if file != nil && url != nil {
@@ -181,7 +188,7 @@ struct MetadataHashInput {
                     hash = try HashUtils.anchorDataHash(data)
             }
         } catch {
-            noora.error(.alert("Could not hash the \(kind.label) metadata.", takeaways: ["\(error.localizedDescription)"]))
+            noora.error(.alert("Could not hash the \(kind.label) metadata.", takeaways: ["\(displaySafe(error))"]))
             throw ExitCode.failure
         }
 
@@ -197,7 +204,7 @@ struct MetadataHashInput {
         if kind == .pool, let data = file.flatMap({ FileManager.default.contents(atPath: FileUtils.absolutePath($0).string) }),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let name = json["name"] as? String, let ticker = json["ticker"] as? String {
-                inputs.append(("Pool", "\(name) (\(ticker))"))
+                inputs.append(("Pool", "\(name) (\(ticker))".displaySafe()))
             }
         }
         if let expectedHash {
@@ -226,15 +233,16 @@ struct MetadataHashInput {
             throw SwiftCardanoMultitoolError.valueError("No \(kind.label) metadata provided.")
         }
         guard isatty(FileHandle.standardOutput.fileDescriptor) != 0 else {
-            return try await HashUtils.downloadMetadata(url)
+            return try await HashUtils.downloadMetadata(url, allowPrivateHosts: allowPrivateHosts)
         }
+        let allowPrivateHosts = allowPrivateHosts
         return try await noora.progressStep(
             message: "Downloading \(kind.label) metadata...",
             successMessage: "Metadata downloaded.",
             errorMessage: "Failed to download the metadata.",
             showSpinner: true
         ) { _ in
-            try await HashUtils.downloadMetadata(url)
+            try await HashUtils.downloadMetadata(url, allowPrivateHosts: allowPrivateHosts)
         }
     }
 }

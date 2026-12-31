@@ -13,7 +13,10 @@ import _CryptoExtras
 
 /// Transaction message encryption utilities
 public struct TransactionMessage {
-    
+
+    /// The passphrase everybody knows. A message encrypted with it is readable by anyone.
+    public static let publicPassphrase = "cardano"
+
     /// Encryption mode for transaction messages
     public enum EncryptionMode: String, ExpressibleByArgument {
         case basic = "basic"
@@ -24,13 +27,13 @@ public struct TransactionMessage {
     /// - Parameters:
     ///   - messages: Array of message strings (max 64 bytes each)
     ///   - encryption: Encryption mode to use
-    ///   - passphrase: Passphrase for encryption (only used if encryption is .basic)
+    ///   - passphrase: Passphrase for encryption. Required when encryption is .basic
     /// - Returns: JSON string for the transaction metadata
     /// - Throws: Error if JSON encoding fails or encryption fails
     public static func buildMetadata(
         messages: [String],
         encryption: EncryptionMode = .none,
-        passphrase: String = "cardano"
+        passphrase: String? = nil
     ) throws -> String? {
         guard !messages.isEmpty else {
             return nil
@@ -67,7 +70,7 @@ public struct TransactionMessage {
     public static func buildAuxiliaryData(
         messages: [String]? = nil,
         encryption: EncryptionMode = .none,
-        passphrase: String = "cardano",
+        passphrase: String? = nil,
         metadataJson: [FilePath]? = nil,
         metadataCbor: [FilePath]? = nil
     ) throws -> AuxiliaryData? {
@@ -156,8 +159,11 @@ public struct TransactionMessage {
     /// - Throws: Error if encryption fails
     private static func encryptMessagesBasic(
         messages: [String],
-        passphrase: String
+        passphrase: String?
     ) throws -> [String] {
+        guard let passphrase, !passphrase.isEmpty else {
+            throw TransactionMessageError.missingPassphrase
+        }
         // Combine messages into a single JSON array string like bash script does
         let msgJSON = try JSONSerialization.data(withJSONObject: messages, options: [])
         guard let msgString = String(data: msgJSON, encoding: .utf8) else {
@@ -362,6 +368,7 @@ public enum TransactionMessageError: Error, LocalizedError {
     case invalidPlaintext
     case saltGenerationFailed
     case invalidPassphrase
+    case missingPassphrase
     case invalidKeyOrIV
     case keyDerivationFailed(Int)
     case encryptionFailed(Int)
@@ -379,6 +386,8 @@ public enum TransactionMessageError: Error, LocalizedError {
             return "Failed to generate random salt"
         case .invalidPassphrase:
             return "Invalid passphrase"
+        case .missingPassphrase:
+            return "Encrypting a message needs a passphrase that is not empty"
         case .invalidKeyOrIV:
             return "Invalid key or IV length"
         case .keyDerivationFailed(let status):

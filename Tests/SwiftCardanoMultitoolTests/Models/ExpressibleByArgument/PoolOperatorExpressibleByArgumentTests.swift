@@ -60,7 +60,7 @@ struct PoolOperatorExpressibleByArgumentTests {
     }
 
     @Test("resolves a bare pool name against the files in the current directory")
-    func resolvesPoolNameFromDirectory() throws {
+    func resolvesPoolNameFromDirectory() async throws {
         // `query pool <poolName>` looks up the standard file set that
         // `generate pool-json` writes, the same way `query address` takes an
         // address directly.
@@ -76,7 +76,7 @@ struct PoolOperatorExpressibleByArgumentTests {
         try pair.verificationKey.save(to: dir.appendingPathComponent("mypool.cold.vkey").path)
         try Data(bech32.utf8).write(to: dir.appendingPathComponent("mypool.pool.id-bech"))
 
-        WorkingDirectory.withCurrent(dir.path) {
+        await WorkingDirectory.withCurrent(dir.path) {
             // Bare name, and each individual file, agree on the same pool.
             #expect(PoolOperator(argument: "mypool")?.poolKeyHash == expected)
             #expect(PoolOperator(argument: "mypool.pool.id-bech")?.poolKeyHash == expected)
@@ -86,7 +86,7 @@ struct PoolOperatorExpressibleByArgumentTests {
     }
 
     @Test("resolves a cold verification key named <poolName>.cold.vkey")
-    func resolvesColdVkeyVariation() throws {
+    func resolvesColdVkeyVariation() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("pool-cold-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -96,7 +96,7 @@ struct PoolOperatorExpressibleByArgumentTests {
         let expected = try pair.verificationKey.poolKeyHash()
         try pair.verificationKey.save(to: dir.appendingPathComponent("solo.cold.vkey").path)
 
-        WorkingDirectory.withCurrent(dir.path) {
+        await WorkingDirectory.withCurrent(dir.path) {
             #expect(PoolOperator(argument: "solo")?.poolKeyHash == expected)
         }
     }

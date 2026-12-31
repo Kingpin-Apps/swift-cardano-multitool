@@ -114,10 +114,9 @@ public func committeeMemberInfoSummary(
 
     // Expiration vs current epoch.
     if let expiration = info.expiration {
-        let expVal = Int(expiration)
-        let styled: TerminalText = expVal < currentEpoch
-            ? "\(.danger("\(expVal)"))"
-            : "\(.success("\(expVal)"))"
+        let styled: TerminalText = expiration < UInt64(clamping: currentEpoch)
+            ? "\(.danger("\(expiration)"))"
+            : "\(.success("\(expiration)"))"
         spacedPrint("Expiration:     \(styled)")
     } else {
         spacedPrint("Expiration:     \(.muted("N/A"))")

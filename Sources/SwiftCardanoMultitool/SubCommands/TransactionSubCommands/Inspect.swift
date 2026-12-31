@@ -74,7 +74,7 @@ extension TransactionMainCommand {
             } catch {
                 noora.error(.alert(
                     "Failed to parse transaction.",
-                    takeaways: ["\(error.localizedDescription)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.failure
             }

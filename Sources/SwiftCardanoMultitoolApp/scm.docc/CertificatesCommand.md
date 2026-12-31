@@ -106,13 +106,16 @@ scm certificate pool-registration \
 | Option | Description |
 |--------|-------------|
 | `--pool-operator` | Registered pool: pool ID (`pool1...` or hex), cold verification key (`pool_vk1...` or hex), `.pool.id` file, or cold `.vkey` file. |
-| `--pledge`, `--cost` | ADA amounts (`50K`, `1.5M`) or lovelace (`340000000 lovelace`). |
+| `--pledge`, `--cost` | ADA amounts (`50K`, `1.5M`) or lovelace (`340000000 lovelace`). Use a point for decimals; a comma only separates thousands. |
 | `--margin` | Decimal (`0.015`), percentage (`1.5%`), or fraction (`3/200`). |
 | `--relay` | `ipv4:1.2.3.4:3001`, `ipv6:[2001:db8::1]:3001`, `dns:relay.example.com:3001`, or `srv:_cardano._tcp.example.com`. |
 | `--owner`, `--reward-account` | Stake address, stake key hash, or stake `.vkey` file. |
 | `--vrf-vkey` | New VRF verification key file. |
 | `--metadata-url` | New metadata URL, with `--metadata-hash`, `--metadata-file` (hashes a local copy), or neither (downloads the URL). `scm hash pool-metadata` computes and checks the hash separately. |
 | `--cold-signing-key`, `--owner-signing-key` | Signing keys for the transaction. Keys in the current directory that match the registered hashes are found automatically. |
+| `--accept-provider-values` | Use the registered reward account, owners and VRF key although nothing local confirms them. |
+
+The command stops when the provider answers with another pool than the requested one. A reward account, owner or VRF key that matches no key file in the current directory and is not given as an option is only the provider's word: it is shown as a warning, and without a terminal the command stops unless you pass `--accept-provider-values`.
 
 On-chain parameters only contain hashes, so no key files are needed to build the certificate. With `--use-cardano-cli`, the certificate is built by `cardano-cli` only when all verification key files are found locally; otherwise it is built natively (the certificate is identical). Every owner must still sign the transaction.
 
@@ -197,7 +200,7 @@ scm certificate auth-committee-hot \
 
 ### resign-committee-cold
 
-Resign from the constitutional committee (`resign-cc-cold`). This permanently removes the associated cold key from the committee. An optional anchor can link the resignation to off-chain metadata.
+Resign from the constitutional committee (`resign-cc-cold`). This permanently removes the associated cold key from the committee. An optional anchor can link the resignation to off-chain metadata. The same anchor options apply as for `register-drep`.
 
 ```bash
 scm certificate resign-committee-cold \
@@ -211,6 +214,8 @@ All DRep subcommands take `--drep-credential` — a bech32 ID (`drep1...`), hex 
 ### register-drep
 
 Register as a Delegated Representative (`drep-reg`). The DRep deposit is required and deducted from the fee payment address. An optional anchor (URL + metadata hash) links the registration to off-chain CIP-100 metadata. Compute the metadata hash with `scm hash drep-metadata --drep-metadata-file myDRep.jsonld`; `scm hash drep-key` prints the DRep key hash and IDs.
+
+The document of an anchor is checked before anything is built: the command stops when it cannot be downloaded or has another hash. `--skip-anchor-verify` continues without this check, and `--allow-private-hosts` allows a document on your own network.
 
 ```bash
 scm certificate register-drep --drep-credential drep1...
@@ -226,7 +231,7 @@ scm certificate unregister-drep --drep-credential drep1...
 
 ### update-drep
 
-Update the metadata anchor of an already-registered DRep (`drep-update`).
+Update the metadata anchor of an already-registered DRep (`drep-update`). The same anchor options apply as for `register-drep`.
 
 ```bash
 scm certificate update-drep --drep-credential drep1...

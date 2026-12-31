@@ -147,9 +147,16 @@ extension QueryMainCommand {
                 )
             } else if poolJSON != nil {
                 let pool = try Pool.load(from: poolJSON!)
+                guard let opCertFile = pool.opCert else {
+                    noora.error(.alert(
+                        "\(poolJSON!.string) names no operational certificate.",
+                        takeaways: ["Pass its file with --op-cert, or name the pool with --pool-operator."]
+                    ))
+                    throw ExitCode.validationFailure
+                }
                 let _ = try await OpCertUtils.checkLocalOpCert(
                     config: config,
-                    opCertFile: pool.opCert!,
+                    opCertFile: opCertFile,
                     which: whichPeriod!
                 )
             } else if opCert != nil {

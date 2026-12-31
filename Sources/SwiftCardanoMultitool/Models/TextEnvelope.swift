@@ -81,7 +81,7 @@ public struct TextEnvelope: JSONLoadable, Sendable {
         guard encData.isSuccessful, let encHexData = encData.data else {
             throw SwiftCardanoMultitoolError
                 .encryptionError(
-                    "Could not encrypt the data via gpg: \(encData.stderr)"
+                    "Could not encrypt the data via gpg: \((encData.status ?? "no answer").displaySafe())"
                 )
         }
         
@@ -135,10 +135,9 @@ public struct TextEnvelope: JSONLoadable, Sendable {
             extraArgs: args
         )
 
-        // Require both gpg's own verdict and usable plaintext. `isSuccessful` needs
-        // swift-gnupg >= 0.1.6, which is the first release to recognise gpg's DECRYPTION_OKAY
-        // status; before that it read every successful symmetric decryption as a failure.
-        guard outData.isSuccessful,
+        // Require gpg's own verdict, that the password was what opened it (not a key of the
+        // user's), and usable plaintext.
+        guard outData.isSuccessful, outData.isSymmetric,
               let cborData = outData.data, !cborData.isEmpty,
               let cborString = String(data: cborData, encoding: .utf8),
               !cborString.isEmpty

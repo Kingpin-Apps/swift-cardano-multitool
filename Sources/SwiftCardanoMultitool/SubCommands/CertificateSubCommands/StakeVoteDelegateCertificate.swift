@@ -120,7 +120,7 @@ extension CertificateMainCommand {
             do {
                 try await FileUtils.checkFile(outFile)
             } catch {
-                noora.error(.alert("Output file already exists: \(outFile.string)", takeaways: ["\(error.localizedDescription)"]))
+                noora.error(.alert("Output file already exists: \(outFile.string)", takeaways: ["\(displaySafe(error))"]))
                 throw ExitCode.validationFailure
             }
 
@@ -163,7 +163,7 @@ extension CertificateMainCommand {
             } catch {
                 noora.error(.alert(
                     "Could not write certificate file \(.primary(outFile.string))!",
-                    takeaways: ["\(error)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.failure
             }

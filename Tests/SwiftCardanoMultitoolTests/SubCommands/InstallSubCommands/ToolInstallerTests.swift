@@ -93,19 +93,6 @@ struct ReleaseAssetTests {
         #expect(match?.name == "cardano-signer-1.35.0_mac-x64.tar.gz")
     }
     #endif
-
-    @Test("accepts a file with the right checksum only")
-    func digest() throws {
-        try withTemporaryDirectory { directory in
-            let file = directory.appendingPathComponent("file")
-            try Data("abc".utf8).write(to: file)
-            let good = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-            try verifyDigest(good, of: file, name: "file")
-            #expect(throws: SwiftCardanoMultitoolError.self) {
-                try verifyDigest("sha256:00", of: file, name: "file")
-            }
-        }
-    }
 }
 
 @Suite("ToolInstaller")

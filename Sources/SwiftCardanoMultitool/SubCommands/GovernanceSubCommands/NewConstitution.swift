@@ -123,6 +123,7 @@ extension GovernanceMainCommand {
                 deposit: actionOptions.deposit,
                 anchor: anchor,
                 skipAnchorVerify: actionOptions.skipAnchorVerify,
+                allowPrivateHosts: actionOptions.fetchOptions.allowPrivateHosts,
                 generateOnly: actionOptions.generateOnly,
                 actionOutFile: actionOptions.actionOutFile
             )

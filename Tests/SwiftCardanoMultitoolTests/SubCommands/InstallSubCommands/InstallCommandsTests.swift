@@ -40,6 +40,12 @@ struct InstallCommandsOptionTests {
         }
     }
 
+    @Test("--allow-unverified is off by default")
+    func allowUnverified() throws {
+        #expect(try !InstallMainCommand.Kupo.parse([]).options.allowUnverified)
+        #expect(try InstallMainCommand.Kupo.parse(["--allow-unverified"]).options.allowUnverified)
+    }
+
     @Test("every tool has its own subcommand name")
     func commandNames() {
         let names = InstallCommands.subcommands.map { $0.configuration.commandName }

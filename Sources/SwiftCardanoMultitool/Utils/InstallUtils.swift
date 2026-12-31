@@ -1,16 +1,13 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
+#if canImport(CryptoKit)
+import CryptoKit
+#else
+import Crypto
 #endif
 import Dispatch
 import SystemPackage
 import ArgumentParser
 import Noora
-#if canImport(CryptoKit)
-import CryptoKit
-#elseif canImport(Crypto)
-import Crypto
-#endif
 
 // MARK: - Install Method
 
@@ -65,12 +62,21 @@ struct GitHubRelease: Decodable, Sendable {
 struct GitHubAsset: Decodable, Sendable {
     let name: String
     let browserDownloadUrl: String
-    /// The checksum of the file, as `sha256:<hex>`.
-    var digest: String?
+    /// The digest GitHub computed when the asset was uploaded, as `sha256:<hex>`.
+    var digest: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case name, digest
+        case name
         case browserDownloadUrl = "browser_download_url"
+        case digest
+    }
+
+    /// The SHA-256 digest in lowercase hex, when GitHub gives one.
+    var sha256: String? {
+        guard let digest = digest?.lowercased(), digest.hasPrefix("sha256:") else { return nil }
+        let hex = digest.dropFirst("sha256:".count)
+        guard hex.count == 64, hex.allSatisfy(\.isHexDigit) else { return nil }
+        return String(hex)
     }
 }
 
@@ -105,16 +111,24 @@ enum CurrentPlatform {
 /// Fetch the latest GitHub release for a given owner/repo.
 func fetchLatestRelease(owner: String, repo: String) async throws -> GitHubRelease {
     let url = URL(string: "https://api.github.com/repos/\(owner)/\(repo)/releases/latest")!
-    var request = URLRequest(url: url)
-    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-    request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+    let data: Data
+    do {
+        data = try await RemoteFetch.data(
+            from: url,
+            headers: ["Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"],
+            maxBytes: 20_000_000
+        )
+    } catch RemoteFetchError.status(let code) {
         throw SwiftCardanoMultitoolError.downloadFailed(url, "GitHub API returned HTTP \(code). Check rate limits or repo name.")
     }
-    return try JSONDecoder().decode(GitHubRelease.self, from: data)
+    let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+    // The names are only shown and matched, so make them safe once, here.
+    return GitHubRelease(
+        tagName: release.tagName.displaySafe(),
+        assets: release.assets.map {
+            GitHubAsset(name: $0.name.displaySafe(), browserDownloadUrl: $0.browserDownloadUrl, digest: $0.digest)
+        }
+    )
 }
 
 /// Find the best matching asset for the current platform and architecture.
@@ -155,42 +169,99 @@ func defaultInstallDirectory() -> URL {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
 }
 
-/// Download a release asset into a directory, and verify it against the checksum GitHub has for it.
-func downloadAsset(_ asset: GitHubAsset, to directory: URL) async throws -> URL {
+/// Download a release asset into `directory` and check it against its SHA-256 digest.
+///
+/// A file without a digest is refused before the download, unless `allowUnverified` is set. One
+/// with another digest is always refused.
+func downloadAsset(
+    _ asset: GitHubAsset,
+    to directory: URL,
+    allowUnverified: Bool = false,
+    allowPrivateHosts: Bool = false
+) async throws -> URL {
     guard let url = URL(string: asset.browserDownloadUrl) else {
-        throw SwiftCardanoMultitoolError.operationError("Invalid download URL: \(asset.browserDownloadUrl)")
+        throw SwiftCardanoMultitoolError.operationError("GitHub gave an invalid download address for \(asset.name).")
     }
-    let (downloaded, response) = try await URLSession.shared.download(from: url)
-    defer { try? FileManager.default.removeItem(at: downloaded) }
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard status == 200 else {
-        throw SwiftCardanoMultitoolError.downloadFailed(url, "The server returned HTTP \(status).")
+    // Decide this first: there is no reason to download a file that cannot be installed.
+    guard asset.sha256 != nil || allowUnverified else {
+        throw SwiftCardanoMultitoolError.operationError(
+            "GitHub gives no SHA-256 digest for \(asset.name), so the file cannot be checked. Pass --allow-unverified to install it anyway."
+        )
     }
-    if let digest = asset.digest {
-        try verifyDigest(digest, of: downloaded, name: asset.name)
+
+    let downloaded = try await downloadFile(from: url, allowPrivateHosts: allowPrivateHosts)
+    defer { try? FileManager.default.removeItem(at: downloaded.deletingLastPathComponent()) }
+
+    let digest = try sha256(of: downloaded)
+    if let expected = asset.sha256, digest != expected {
+        throw SwiftCardanoMultitoolError.operationError(
+            "\(asset.name) was not installed: its SHA-256 digest is \(digest), but GitHub lists \(expected)."
+        )
     }
-    let destination = directory.appendingPathComponent(url.lastPathComponent)
+    let destination = directory.appendingPathComponent(downloaded.lastPathComponent)
     try FileManager.default.moveItem(at: downloaded, to: destination)
     return destination
 }
 
-/// Throws if a file does not have the given `sha256:<hex>` checksum.
-func verifyDigest(_ digest: String, of file: URL, name: String) throws {
-    let prefix = "sha256:"
-    guard digest.hasPrefix(prefix) else {
-        throw SwiftCardanoMultitoolError.operationError("Unsupported checksum for \(name): \(digest)")
+/// Say which file was installed and whether it was checked.
+func reportReleaseDigest(_ digest: String, asset: GitHubAsset) {
+    if asset.sha256 != nil {
+        spacedPrint("SHA-256 \(.success("✓ matches the digest from GitHub")): \(.muted(digest))")
+    } else {
+        noora.warning(.alert(
+            "\(asset.name) was installed without a check, because of --allow-unverified.",
+            takeaway: "SHA-256: \(digest)"
+        ))
     }
+}
+
+/// The SHA-256 digest of a file in lowercase hex, read in pieces.
+func sha256(of file: URL) throws -> String {
     let handle = try FileHandle(forReadingFrom: file)
     defer { try? handle.close() }
     var hasher = SHA256()
     while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
         hasher.update(data: chunk)
     }
-    let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-    guard actual == digest.dropFirst(prefix.count).lowercased() else {
-        throw SwiftCardanoMultitoolError.operationError(
-            "The checksum of \(name) does not match the one on GitHub, so it was not installed"
+    return Data(hasher.finalize()).toHex
+}
+
+/// A new folder in the temporary directory that only this user can read or change.
+func makePrivateTemporaryDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("scm-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(
+        at: directory,
+        withIntermediateDirectories: false,
+        attributes: [.posixPermissions: 0o700]
+    )
+    return directory
+}
+
+/// Download a release file, returning the local URL. The file is alone in a new private
+/// folder, which the caller removes.
+func downloadFile(from url: URL, allowPrivateHosts: Bool = false) async throws -> URL {
+    guard url.scheme?.lowercased() == "https" || allowPrivateHosts else {
+        throw SwiftCardanoMultitoolError.downloadFailed(url, "Release files are only downloaded over https.")
+    }
+    let name = url.lastPathComponent
+    guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else {
+        throw SwiftCardanoMultitoolError.downloadFailed(url, "The address names no file.")
+    }
+    let directory = try makePrivateTemporaryDirectory()
+    do {
+        let file = directory.appendingPathComponent(name)
+        try await RemoteFetch.download(
+            from: url,
+            to: file,
+            maxBytes: 4_000_000_000,
+            timeout: 3600,
+            allowPrivateHosts: allowPrivateHosts
         )
+        return file
+    } catch {
+        try? FileManager.default.removeItem(at: directory)
+        throw error
     }
 }
 
@@ -351,21 +422,16 @@ func runForegroundProcess(
     if binary.hasPrefix("/") {
         execURL = URL(fileURLWithPath: binary)
     } else {
-        let which = Process()
-        which.executableURL = URL(fileURLWithPath: "/usr/bin/which")
-        which.arguments = [binary]
-        let pipe = Pipe()
-        which.standardOutput = pipe
-        which.standardError = Pipe()
-        try which.run()
-        which.waitUntilExit()
-        guard which.terminationStatus == 0 else {
+        let which = try await SystemProcessRunner().run(
+            URL(fileURLWithPath: "/usr/bin/which"),
+            arguments: [binary]
+        )
+        guard which.exitCode == 0 else {
             throw SwiftCardanoMultitoolError.operationError(
                 "'\(binary)' not found in PATH. Install it first with: scm install \(binary)"
             )
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let path = String(data: which.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !path.isEmpty else {
             throw SwiftCardanoMultitoolError.operationError("Could not resolve path for '\(binary)'")
         }

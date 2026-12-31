@@ -65,20 +65,20 @@ struct ToolInstaller {
             )
         }
 
-        let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("scm-install-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        let workDir = try makePrivateTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: workDir) }
 
-        let (binary, new) = try await noora.progressStep(
+        let (binary, new, digest) = try await noora.progressStep(
             message: "Downloading \(asset.name)...",
             successMessage: "Downloaded \(asset.name).",
             errorMessage: "Failed to download \(tool.name).",
             showSpinner: true
         ) { [download, tool] _ in
             let file = try await download(asset, workDir)
+            let digest = try sha256(of: file)
             let binary = try unpackBinary(named: tool.name, from: file, to: workDir.appendingPathComponent("unpacked"))
             // Never replace a working binary with one that does not run here.
-            return (binary, try await Self.version(of: binary, tool: tool))
+            return (binary, try await Self.version(of: binary, tool: tool), digest)
         }
 
         if let installed, tagged == nil {
@@ -89,6 +89,7 @@ struct ToolInstaller {
         let directory = installed?.deletingLastPathComponent() ?? installDir ?? defaultInstallDirectory()
         let destination = try installBinary(binary, named: tool.name, to: directory)
         noora.success(.alert("\(tool.name) \(new.description) is installed at \(destination.path)"))
+        reportReleaseDigest(digest, asset: asset)
         return installed == nil ? .installed(destination) : .updated(destination)
     }
 
@@ -156,7 +157,7 @@ struct ToolInstaller {
         let output = String(decoding: result.stdout + result.stderr, as: UTF8.self)
         guard result.exitCode == 0, let version = ToolVersion(in: output) else {
             throw SwiftCardanoMultitoolError.operationError(
-                "\(tool.name) does not run on this machine (exit \(result.exitCode)): \(output.prefix(500))"
+                "\(tool.name) does not run on this machine (exit \(result.exitCode)): \(String(output.prefix(500)).displaySafe())"
             )
         }
         return version

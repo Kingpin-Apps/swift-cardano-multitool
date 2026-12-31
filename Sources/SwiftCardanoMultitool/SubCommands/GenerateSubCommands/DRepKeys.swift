@@ -30,7 +30,7 @@ extension GenerateMainCommand {
         @Option(name: .shortAndLong, help: "Leaf index for HW or mnemonic key derivation. To be used together with --sub-account.")
         var index: Int? = nil
 
-        @Option(name: .shortAndLong, help: "The mnemonic phrase to use for generating the keys. If not provided, a new mnemonic will be generated.")
+        @Option(name: .shortAndLong, help: MnemonicUtils.optionHelp)
         var mnemonics: String? = nil
 
         @Option(name: .shortAndLong, help: "The language for the mnemonic phrase. Options are: \(Language.allCases.map { $0.rawValue }.joined(separator: ", ")).")
@@ -46,6 +46,8 @@ extension GenerateMainCommand {
         var tool: Tool? = nil
 
         mutating func validate() throws {
+            try MnemonicUtils.validate(mnemonics)
+
             switch keyGenMethod {
                 case .hw, .mnemonics:
                     if subAccount == nil {
@@ -208,28 +210,6 @@ extension GenerateMainCommand {
                 print("\n")
             }
 
-            func saveMnemonics(_ phrase: String, to path: FilePath) throws {
-                do {
-                    try phrase.toData.write(
-                        to: URL(fileURLWithPath: path.string),
-                        options: .atomic
-                    )
-                    print(noora.format(
-                        "Mnemonics written to file: \(pathComponent(path.string))"
-                    ))
-                } catch {
-                    noora.error(
-                        .alert(
-                            "Could not write file: \(path.string). \(error)",
-                            takeaways: [
-                                "Make sure you have write permissions to the file path"
-                            ]
-                        )
-                    )
-                    throw ExitCode.failure
-                }
-            }
-
             if keyGenMethod == .cli {
                 switch tool {
                     case .cardanoCLI:
@@ -282,124 +262,47 @@ extension GenerateMainCommand {
                     "Generating DRep-Key via Derivation-Path: \(.primary(derivationPath))"
                 ))
 
-                if let existing = mnemonics, !existing.isEmpty {
-                    print(noora.format("Using Mnemonics: \(.primary(existing))"))
+                let phrase = try MnemonicUtils.phrase(
+                    supplied: mnemonics,
+                    language: language,
+                    wordCount: wordCount
+                )
+
+                print(noora.format(
+                    "Using \(.primary("SwiftCardano")) to derive the DRep key")
+                )
+
+                // DRep is a canonical Shelley role (CIP-1852 .../3/index). The key is derived
+                // in this process for both tools, so the phrase never reaches another program.
+                let bundle = try Signer.Keygen.shelley(
+                    mnemonic: phrase.words,
+                    kind: .drep(account: UInt32(subAccount!), index: UInt32(index!))
+                )
+
+                // The phrase first: without it a new key could not be recovered.
+                try MnemonicUtils.save(phrase, to: drepMnemonics)
+                let drepVerificationKey = try MnemonicUtils.save(
+                    bundle,
+                    verificationKey: DRepVerificationKey.self,
+                    skey: drepSKey,
+                    vkey: drepVKey
+                )
+
+                if tool == .cardanoCLI {
+                    let cli = try await CardanoCLI(configuration: config.toSwiftCardanoUtilsConfig())
+                    _ = try await cli.governance.drepId(
+                        arguments: [
+                            "--drep-verification-key-file", drepVKey.string,
+                            "--out-file", drepId.string
+                        ]
+                    )
                 } else {
-                    mnemonics = try HDWallet.generateMnemonic(
-                        language: language,
-                        wordCount: wordCount
-                    ).joined(separator: " ")
-                    print(noora.format("Created Mnemonics: \(.primary(mnemonics!))"))
+                    let drep = DRep(
+                        credential: .verificationKeyHash(try drepVerificationKey.hash())
+                    )
+                    try drep.save(to: drepId.string)
                 }
 
-                switch tool {
-                    case .swiftCardano:
-                        print(noora.format(
-                            "Using \(.primary("SwiftCardano")) to derive the DRep key")
-                        )
-
-                        // DRep is a canonical Shelley role (CIP-1852 .../3/index),
-                        // so the swift-cardano-signer library derives it directly —
-                        // no cardano-signer / cardano-cli subprocess needed.
-                        let bundle = try Signer.Keygen.shelley(
-                            mnemonic: mnemonics!.split(separator: " ").map(String.init),
-                            kind: .drep(
-                                account: UInt32(subAccount!),
-                                index: UInt32(index!)
-                            )
-                        )
-
-                        // Extended signing key (with chain code) + non-extended
-                        // verification key, matching the cardano-signer flow.
-                        try bundle.signingKey.save(to: drepSKey.string)
-
-                        let drepVerificationKey: DRepVerificationKey =
-                            try bundle.verificationKey.toNonExtended()
-                        try drepVerificationKey.save(to: drepVKey.string)
-
-                        // Compute the DRep ID natively from the verification-key hash.
-                        let drep = DRep(
-                            credential: .verificationKeyHash(
-                                try drepVerificationKey.hash()
-                            )
-                        )
-                        try drep.save(to: drepId.string)
-
-                    default:
-                        print(noora.format(
-                            "Using \(.primary("cardano-signer")) to derive the DRep key")
-                        )
-
-                        let signer = try await CardanoSigner(
-                            configuration: config.toSwiftCardanoUtilsConfig()
-                        )
-
-                        let responseJSON = try await signer.keygen(
-                            path: derivationPath,
-                            mnemonics: .words(mnemonics!),
-                            withChainCode: true,
-                            outputFormat: .jsonExtended,
-                            outSkey: drepSKey
-                        )
-
-                        let signerResponse = try JSONSerialization.jsonObject(
-                            with: responseJSON.toData,
-                            options: []
-                        ) as! [String: Any]
-
-                        let extendedVKeyJSON = (signerResponse["output"] as! [String: Any])["vkey"] as! [String: String]
-                        let extendedVKeyData = try JSONEncoder().encode(extendedVKeyJSON)
-
-                        // Save extended VKEY to tmp directory, then convert to non-extended
-                        let tmpDir = FilePath(FileManager.default.temporaryDirectory.path)
-                        let tmpVKey = tmpDir.appending("temp.drep.extended.vkey")
-                        try extendedVKeyData.write(
-                            to: URL(fileURLWithPath: tmpVKey.string),
-                            options: .atomic
-                        )
-
-                        let cli = try await CardanoCLI(configuration: config.toSwiftCardanoUtilsConfig())
-                        let vkeyJSON = try await cli.key.nonExtendedKey(
-                            arguments: [
-                                "--extended-verification-key-file", FileUtils.absolutePath(tmpVKey).string,
-                                "--verification-key-file", "/dev/stdout"
-                            ]
-                        )
-
-                        var vkey = try JSONSerialization.jsonObject(
-                            with: vkeyJSON.toData,
-                            options: []
-                        ) as! [String: String]
-                        vkey["description"] = "Delegated Representative Verification Key"
-                        let vkeyData = try JSONEncoder().encode(vkey)
-
-                        do {
-                            try vkeyData.write(
-                                to: URL(fileURLWithPath: drepVKey.string),
-                                options: .atomic
-                            )
-                        } catch {
-                            noora.error(
-                                .alert(
-                                    "Could not write file: \(drepVKey.string). \(error)",
-                                    takeaways: [
-                                        "Make sure you have write permissions to the file path"
-                                    ]
-                                )
-                            )
-                            throw ExitCode.failure
-                        }
-
-                        _ = try await cli.governance.drepId(
-                            arguments: [
-                                "--drep-verification-key-file", FileUtils.absolutePath(drepVKey).string,
-                                "--out-file", FileUtils.absolutePath(drepId).string
-                            ]
-                        )
-                }
-
-                try saveMnemonics(mnemonics!, to: drepMnemonics)
-                try await FileUtils.fileLock(drepMnemonics)
                 try await lockAndPrintKeys()
             }
             else if keyGenMethod == .enc {
@@ -498,7 +401,8 @@ extension GenerateMainCommand {
 
                 var vkey = try TextEnvelope.load(from: drepVKey.string)
                 vkey.description = "Delegated Representative Verification Key"
-                try vkey.save(to: drepVKey.string)
+                // The hardware tool has already written this file.
+                try vkey.save(to: drepVKey.string, overwrite: true)
 
                 let cli = try await CardanoCLI(
                     configuration: config.toSwiftCardanoUtilsConfig()

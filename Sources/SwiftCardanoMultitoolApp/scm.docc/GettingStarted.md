@@ -149,4 +149,6 @@ export CARDANO_MULTITOOL_SKIP_PROMPT=1
 scm query tip
 ```
 
+A submission still needs a confirmation. In a script, give it with `--yes`; without it a command that would submit stops with an error.
+
 See <doc:Configuration> for the full list of environment variables.

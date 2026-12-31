@@ -204,7 +204,7 @@ Most commands require a configuration file that tells `scm` how to connect to th
 | `BLOCKFROST_PROJECT_ID` | Blockfrost API project ID |
 | `CARDANO_MULTITOOL_DECRYPT_PASSWORD` | Pre-supply a decryption password (skips interactive prompt; `--decrypt-password` overrides it) |
 | `CARDANO_MULTITOOL_ENCRYPT_PASSWORD` | Pre-supply the password for encrypting new keys (skips both prompts; `--encrypt-password` overrides it) |
-| `CARDANO_MULTITOOL_SKIP_PROMPT` | Set to `1` to skip interactive confirmations |
+| `CARDANO_MULTITOOL_SKIP_PROMPT` | Set to `1` to skip interactive prompts. Submitting a transaction then needs `--yes` |
 | `CARDANO_MULTITOOL_USE_CARDANO_CLI` | Set to `1` to force cardano-cli backend |
 | `CARDANO_MULTITOOL_USE_SWIFT_CARDANO` | Set to `1` to force Swift Cardano backend |
 | `CARDANO_NODE_SOCKET_PATH` | Node socket path; autodetected by `config init` (the canonical cardano-cli/node variable) |
@@ -304,7 +304,7 @@ This writes `mypool.pool.json` to the current directory, auto-discovering key fi
 
 To save just the pool ID files (`mypool.pool.id` in hex and `mypool.pool.id-bech` in bech32), run `scm generate pool-id --pool-name mypool --pool-operator <pool ID, cold vkey or file>`. Other commands then find the pool by name.
 
-To change a registered pool's parameters without a pool.json, run `scm certificate pool-registration --pool-operator pool1...` and pick the fields to edit (or pass `--pledge`, `--cost`, `--margin`, `--relay`, `--owner`, `--reward-account`, `--vrf-vkey`, `--metadata-url`).
+To change a registered pool's parameters without a pool.json, run `scm certificate pool-registration --pool-operator pool1...` and pick the fields to edit (or pass `--pledge`, `--cost`, `--margin`, `--relay`, `--owner`, `--reward-account`, `--vrf-vkey`, `--metadata-url`). Registered values that no local key file confirms are shown as a warning; without a terminal, `--accept-provider-values` is needed to use them.
 
 Commands that require (or fall back to) a pool.json file:
 
@@ -353,17 +353,17 @@ The file is plain JSON and safe to edit by hand, but fields like `registration`,
 
 ### `asset`
 
-Mint and burn native assets under a local minting policy generated via `scm generate policy`. Both subcommands wrap the full build–sign–submit pipeline and update a `<policyName>.<assetName>.asset` audit sidecar on success.
+Mint and burn native assets under a local minting policy generated via `scm generate policy`. Both subcommands wrap the full build–sign–submit pipeline and update a `<policyName>.<assetName>.asset` audit sidecar after a submission.
 
 ```bash
 scm asset mint   # Mint a native asset
 scm asset burn   # Burn a native asset
 ```
 
-Each subcommand accepts either a combined positional identifier (`policyName.assetName amount`) or the explicit flag form:
+Each subcommand accepts either a combined positional identifier (`policyName.assetName`) or the explicit flag form:
 
 ```bash
-scm asset mint myPolicy.MYTOK 1000 --fee-payment-address owner.payment --submit
+scm asset mint myPolicy.MYTOK --amount 1000 --fee-payment-address owner.payment --submit
 scm asset burn --policy-name myPolicy --asset-name MYTOK --amount 200 \
   --fee-payment-address owner.payment --submit
 ```
@@ -515,7 +515,7 @@ scm governance cip129 encode --prefix drep --key-hash <56-hex>
 scm governance cip129 decode --id drep1...
 ```
 
-Any subcommand that accepts an anchor (`--anchor-url` + `--anchor-hash`) will download and blake2b-256 verify the CIP-100 document before broadcasting. Pass `--skip-anchor-verify` to bypass.
+Any subcommand that accepts an anchor (`--anchor-url` + `--anchor-hash`) downloads the document first and stops when it cannot be reached or has another blake2b-256 hash. The same goes for DRep registration and update, committee resignation, and every proposal passed to `submit-action`. Pass `--skip-anchor-verify` to continue without this check, or `--allow-private-hosts` when the document is on your own network. Proposals are shown in full before they are signed.
 
 ---
 
@@ -562,6 +562,8 @@ scm install mithril            # Fast bootstrap via certified snapshots
 scm install completions        # Tab completion for scm in your shell
 scm install mithril --update   # Update without asking
 ```
+
+Each downloaded release file is compared with the SHA-256 digest that GitHub publishes for it, and the digest is printed. A file with another digest is never installed. A release without a digest is refused unless you pass `--allow-unverified`.
 
 ---
 
@@ -734,7 +736,7 @@ scm transaction sign --tx-file owner-<timestamp>.unwitnessed.tx --signing-keys o
 scm transaction submit --tx-file owner-<timestamp>.signed.tx
 ```
 
-`--submit` requires signing, so `--no-sign --submit` is rejected.
+`--submit` requires signing, so `--no-sign --submit` is rejected. It asks for confirmation; without a terminal, for example in a script, pass `--yes` as well.
 
 ---
 
@@ -744,7 +746,7 @@ Verify signatures and signed metadata produced by `scm sign` (or compatible card
 
 ```bash
 scm verify default --data "hello" --public-key payment.vkey --signature 8a5fd6...
-scm verify cip8    --cose-sign1 84582a... --cose-key a401...
+scm verify cip8    --cose-sign1 84582a... --cose-key a401... --address addr1...
 scm verify cip30   --cose-sign1 84582a... --cose-key a401...
 scm verify cip100  --data-file proposal-signed.jsonld
 ```
@@ -766,6 +768,8 @@ scm work-offline clear-tx       # Clear pending transactions from the transfer f
 scm work-offline clear-history  # Clear transaction history from the transfer file
 scm work-offline clear-files    # Remove attached files from the transfer file
 ```
+
+`execute` shows what the transaction does, read from the transaction itself, and checks that every input is unspent. `extract` never replaces an existing file unless you pass `--overwrite`.
 
 ---
 

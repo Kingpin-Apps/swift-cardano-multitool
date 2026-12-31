@@ -44,6 +44,8 @@ Files downloaded:
 | `alonzo-genesis.json` | Alonzo era genesis parameters |
 | `conway-genesis.json` | Conway era genesis parameters |
 
+The files are written only when every download succeeded and the Shelley, Alonzo and Conway genesis files have the hashes named in `config.json`. Otherwise the command fails and the folder stays as it was. A file that the network does not publish, such as `checkpoints.json`, is skipped when no other file refers to it.
+
 After downloading, point your config at the directory:
 
 ```bash

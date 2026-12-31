@@ -215,7 +215,7 @@ extension GenerateMainCommand {
                 entry.policy = try WellKnown.Policy(nativeScript: policy.nativeScript)
             } catch {
                 noora.error(.alert(
-                    "Failed to encode the policy script: \(error.localizedDescription)",
+                    "Failed to encode the policy script: \(displaySafe(error))",
                     takeaways: ["The script in \(policyName).policy.script could not be serialized for the registry entry."]
                 ))
                 throw ExitCode.failure
@@ -261,7 +261,7 @@ extension GenerateMainCommand {
             } catch let error as TokenRegistryError {
                 noora.error(.alert(
                     "Metadata field rejected by the registry validator.",
-                    takeaways: ["\(error)"]
+                    takeaways: ["\(displaySafe(error))"]
                 ))
                 throw ExitCode.failure
             }
@@ -307,7 +307,7 @@ extension GenerateMainCommand {
                 try RegistryFile.save(entry, to: registryJSON)
             } catch {
                 noora.error(.alert(
-                    "Failed to write registry JSON: \(error.localizedDescription)",
+                    "Failed to write registry JSON: \(displaySafe(error))",
                     takeaways: ["Check write permissions in \(outDir.string)."]
                 ))
                 throw ExitCode.failure

@@ -126,6 +126,15 @@ extension GenerateMainCommand {
         }
 
         mutating func rotatePool(poolName name: String, uploadDir: FilePath) async throws {
+            // Without a usable counter no certificate can be made, so find out before making keys.
+            let coldVKey = FileUtils.absolutePath("\(name).cold.vkey")
+            try FileUtils.checkFileExists(coldVKey)
+            _ = try OpCertCounter.next(
+                file: FileUtils.absolutePath("\(name).cold.counter"),
+                coldVerificationKey: StakePoolVerificationKey.load(from: coldVKey.string),
+                requested: nil
+            )
+
             spacedPrint("Generating \(name) KES keys...")
 
             // Build via `parse([])` rather than the bare `init()`: ArgumentParser only
@@ -167,23 +176,38 @@ extension GenerateMainCommand {
             let kesSKeyDest = uploadDir.appending("\(stem).kes.skey")
             let opcertDest = uploadDir.appending("\(stem).node.opcert")
 
-            // Unlock destination files if they already exist (locked from a prior rotation)
-            if FileManager.default.fileExists(atPath: kesSKeyDest.string) {
-                try await FileUtils.fileUnlock(kesSKeyDest)
-                try FileManager.default.removeItem(atPath: kesSKeyDest.string)
-            }
-            if FileManager.default.fileExists(atPath: opcertDest.string) {
-                try await FileUtils.fileUnlock(opcertDest)
-                try FileManager.default.removeItem(atPath: opcertDest.string)
-            }
-
-            // Move generated files into the upload directory
-            try FileManager.default.moveItem(atPath: kesSKeySource.string, toPath: kesSKeyDest.string)
-            try FileManager.default.moveItem(atPath: opcertSource.string, toPath: opcertDest.string)
+            try Self.replaceUploads([(kesSKeySource, kesSKeyDest), (opcertSource, opcertDest)])
 
             spacedPrint(
                 "New \(.primary(kesSKeyDest.string)) and \(.primary(opcertDest.string)) files ready for upload to the server."
             )
+        }
+
+        /// Move new files over the ones of the last rotation.
+        ///
+        /// All of them are first brought into the upload folder under temporary names, so a full
+        /// disk or a missing file leaves the last rotation's files, which belong together, alone.
+        static func replaceUploads(_ files: [(source: FilePath, destination: FilePath)]) throws {
+            var staged: [(source: FilePath, temporary: FilePath, destination: FilePath)] = []
+            do {
+                for file in files {
+                    let name = file.destination.lastComponent?.string ?? "file"
+                    let temporary = file.destination.removingLastComponent()
+                        .appending(".\(name).\(UUID().uuidString).tmp")
+                    try FileManager.default.moveItem(atPath: file.source.string, toPath: temporary.string)
+                    staged.append((file.source, temporary, file.destination))
+                }
+            } catch {
+                for file in staged {
+                    try? FileManager.default.moveItem(atPath: file.temporary.string, toPath: file.source.string)
+                }
+                throw error
+            }
+            for file in staged where rename(file.temporary.string, file.destination.string) != 0 {
+                throw SwiftCardanoMultitoolError.operationError(
+                    "Could not replace \(file.destination.string): \(String(cString: strerror(errno))). The new file is \(file.temporary.string)."
+                )
+            }
         }
     }
 }

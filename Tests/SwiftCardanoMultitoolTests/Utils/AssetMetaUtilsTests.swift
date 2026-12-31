@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import SystemPackage
 import SwiftCardanoCore
+import SwiftCardanoTokenRegistry
 @testable import SwiftCardanoMultitool
 
 @Suite("AssetMetaUtils")
@@ -304,6 +305,59 @@ struct LoadPolicyForAssetMetaTests {
 
         #expect(throws: (any Error).self) {
             _ = try loadPolicyForAssetMeta(name: name, in: dirPath)
+        }
+    }
+}
+
+// MARK: - Registry entries
+
+@Suite("AssetMetaUtils registry entries")
+struct AssetRegistryEntryTests {
+    private let subject = String(repeating: "ab", count: 28) + "55534443"
+
+    private func json(subject: String, name: String = "USD Coin") -> Data {
+        Data("""
+        {"subject":"\(subject)","name":{"value":"\(name)","sequenceNumber":0,"signatures":[]},
+         "description":{"value":"real","sequenceNumber":0,"signatures":[]}}
+        """.utf8)
+    }
+
+    private func attestation(_ data: Data) throws -> AssetAttestation {
+        AssetAttestation(try JSONDecoder().decode(GoguenRegistryEntry.self, from: data), subject: subject)
+    }
+
+    @Test("an entry without signatures is not shown as attested")
+    func unsigned() throws {
+        #expect(try attestation(json(subject: subject)) == .unsigned(["name", "description"]))
+        #expect(try attestation(Data(#"{"subject":"\#(subject)"}"#.utf8)) == .unsigned([]))
+    }
+
+    @Test("an entry for another asset is invalid")
+    func otherSubject() throws {
+        guard case .invalid = try attestation(json(subject: String(repeating: "cd", count: 28))) else {
+            Issue.record("accepted")
+            return
+        }
+    }
+
+    @Test("fetching gives the entry, or nil when the registry has none")
+    func fetch() async throws {
+        let server = try LoopbackServer([
+            "/metadata/\(subject)": .init(body: json(subject: subject)),
+            "/empty/\(subject)": .init(),
+            "/other/\(subject)": .init(body: json(subject: String(repeating: "cd", count: 28))),
+            "/broken/\(subject)": .init(status: "500 Oops", body: json(subject: subject)),
+        ])
+        defer { server.stop() }
+        func registry(_ path: String) throws -> URL { try #require(URL(string: server.url(path))) }
+
+        #expect(try await fetchAssetMetadata(subject: subject, registryURL: registry("/metadata")).0?.name?.value.value == "USD Coin")
+        #expect(try await fetchAssetMetadata(subject: subject, registryURL: registry("/empty")).0 == nil)
+        #expect(try await fetchAssetMetadata(subject: subject, registryURL: registry("/nothing")).0 == nil)
+        for path in ["/other", "/broken"] {
+            await #expect(throws: (any Error).self) {
+                try await fetchAssetMetadata(subject: subject, registryURL: registry(path))
+            }
         }
     }
 }

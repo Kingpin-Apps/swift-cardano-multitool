@@ -25,7 +25,7 @@ extension AssetMainCommand {
             fee payment address for sufficient holdings of the target asset, builds
             a balanced transaction that burns <amount> tokens (negative mint value),
             signs with both the payment and policy keys, and (with --submit) submits.
-            On success the <policyName>.<assetDisplay>.asset sidecar's sequence
+            After a submission the <policyName>.<assetDisplay>.asset sidecar's sequence
             number is bumped with a "burned N tokens" audit entry.
             """
         )

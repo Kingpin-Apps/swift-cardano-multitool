@@ -507,7 +507,7 @@ struct TextViewDecoder {
         return .object(object)
     }
 
-    private func proposal(_ proposal: ProposalProcedure) throws -> DecodedObject {
+    func proposal(_ proposal: ProposalProcedure) throws -> DecodedObject {
         var decoded = DecodedObject()
         decoded.add("Deposit", ada(proposal.deposit))
         decoded.add("Deposit Return Address", rewardAddress(proposal.rewardAccount))

@@ -408,7 +408,12 @@ enum HashUtils {
         if let data = Data(hexString: hex), data.count == 28 {
             return data
         }
-        if trimmed.hasPrefix("drep"), let data = Bech32().decode(addr: trimmed) {
+        // CIP-105 also has drep_script1… IDs of the same length, which name another DRep.
+        let prefix = trimmed.lowercased().split(separator: "1", maxSplits: 1).first
+        if prefix == "drep_script" {
+            throw SwiftCardanoMultitoolError.valueError("\(trimmed) is a DRep script ID, not a key ID.")
+        }
+        if prefix == "drep" || prefix == "drep_vkh", let data = Bech32().decode(addr: trimmed) {
             if data.count == 28 {
                 return data
             }
@@ -481,8 +486,8 @@ enum HashUtils {
     }
 
     /// Download metadata from a URL (HTTP(S) or IPFS).
-    static func downloadMetadata(_ url: String) async throws -> Data {
-        try await downloadAnchorData(url)
+    static func downloadMetadata(_ url: String, allowPrivateHosts: Bool = false) async throws -> Data {
+        try await downloadAnchorData(url, allowPrivateHosts: allowPrivateHosts)
     }
 
     // MARK: - Anchor data / genesis
@@ -513,6 +518,10 @@ enum HashUtils {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("ipfs://") {
             let cid = String(trimmed.dropFirst("ipfs://".count))
+            // The anchor may name a document of the gateway, not another path on it.
+            guard !(cid.removingPercentEncoding ?? "..").split(whereSeparator: { "/\\?#".contains($0) }).contains("..") else {
+                throw SwiftCardanoMultitoolError.valueError("Invalid IPFS URL: \(trimmed)")
+            }
             var gateway = ProcessInfo.processInfo.environment["IPFS_GATEWAY_URI"] ?? "https://ipfs.io/"
             if !gateway.hasSuffix("/") { gateway += "/" }
             guard let resolved = URL(string: "\(gateway)ipfs/\(cid)") else {
@@ -527,12 +536,13 @@ enum HashUtils {
         return resolved
     }
 
-    static func downloadAnchorData(_ url: String) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(from: try anchorDownloadURL(url))
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw SwiftCardanoMultitoolError.valueError("Download failed with HTTP status \(http.statusCode): \(url)")
-        }
-        return data
+    /// Download anchor data. `allowPrivateHosts` is the command's `--allow-private-hosts`.
+    static func downloadAnchorData(_ url: String, allowPrivateHosts: Bool = false) async throws -> Data {
+        let resolved = try anchorDownloadURL(url)
+        // An ipfs:// anchor goes to the user's own gateway, which may well be on this machine.
+        let ownGateway = url.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ipfs://")
+            && RemoteFetch.isPrivate(resolved)
+        return try await RemoteFetch.data(from: resolved, allowPrivateHosts: allowPrivateHosts || ownGateway)
     }
 
     // MARK: - Output

@@ -191,6 +191,57 @@ struct AdaFormatterTests {
     }
 }
 
+@Suite("Strict amounts")
+struct StrictAmountTests {
+
+    @Test("text that is not exactly one number is refused", arguments: [
+        "1.2.3", "5x", "5 5", "12abc", "1,5", "1.500,00", "0,05", "0,500", "1,50", "1,0000", "1,000_000",
+        "1e3", "0x10", "3/2", "1-1", "+5", "5.", "10 ADA lovelace", "\u{0661}"
+    ])
+    func refusesOtherText(text: String) {
+        #expect(AdaFormatter(defaultUnit: .ada).toLovelace(text) == nil)
+    }
+
+    @Test("an amount above the largest lovelace value is refused, not wrapped")
+    func refusesTooLarge() {
+        let lovelace = AdaFormatter(defaultUnit: .lovelace)
+        #expect(lovelace.toLovelace("18446744073709551615") == .max)
+        #expect(lovelace.toLovelace("18446744073709551616") == nil)
+        #expect(AdaFormatter(defaultUnit: .ada).toLovelace("20000000000000") == nil)
+    }
+
+    @Test("a comma separates thousands and a point decimals")
+    func separators() {
+        let ada = AdaFormatter(defaultUnit: .ada)
+        #expect(ada.toLovelace("1,500.25") == 1_500_250_000)
+        #expect(ada.toLovelace("12_345") == 12_345_000_000)
+        #expect(ada.toLovelace(".5") == 500_000)
+    }
+
+    @Test("margins that are not exactly one number are refused", arguments: [
+        "0,05", "1,5%", "0.5abc", "5 0%", "1.5.5%", "3%%", "%", "-0.1", "0.00000000000000001"
+    ])
+    func refusesMargins(text: String) {
+        #expect(PoolParamsFormat.parseMargin(text) == nil)
+    }
+
+    @Test("the refusal says how to write decimals")
+    func messageNamesThePoint() {
+        let error = #expect(throws: (any Error).self) {
+            _ = try SendMainCommand.Lovelaces.parse(["--amount", "1,5"])
+        }
+        #expect(error.map { SendMainCommand.Lovelaces.message(for: $0) }?.contains("Use a point for decimals") == true)
+    }
+
+    @Test("an optional amount may be empty, but not wrong")
+    func optionalAmount() {
+        let rule = AdaValidationRule(defaultUnit: .ada, allowsEmpty: true, error: "x")
+        #expect(rule.validate(input: " "))
+        #expect(rule.validate(input: "5"))
+        #expect(!rule.validate(input: "1,5"))
+    }
+}
+
 @Suite("AdaValidationRule")
 struct AdaValidationRuleTests {
 

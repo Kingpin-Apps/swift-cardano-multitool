@@ -212,7 +212,7 @@ scm hash anchor-data --text "Hello"
 | `--url` | HTTP(S) or `ipfs://` URL to download and hash. |
 | `--expected-hash` | Compare with this hash and exit non-zero when they differ. |
 
-Provide exactly one of `--text`, `--file-text`, `--file-binary` or `--url`. `ipfs://` URLs are fetched through the gateway in `IPFS_GATEWAY_URI`, defaulting to `https://ipfs.io/`.
+Provide exactly one of `--text`, `--file-text`, `--file-binary` or `--url`. `ipfs://` URLs are fetched through the gateway in `IPFS_GATEWAY_URI`, defaulting to `https://ipfs.io/`. The swift-cardano backend downloads at most 2 MB, and refuses loopback, private and link-local addresses unless you pass `--allow-private-hosts`; this also holds for the metadata commands below.
 
 ### drep-metadata
 

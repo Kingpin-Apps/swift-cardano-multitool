@@ -33,7 +33,7 @@ struct UTxORPCConfigTests {
     }
 
     @Test("the ConfigReader path reads the block, and leaves it out without a url")
-    func readsThroughConfigReader() {
+    func readsThroughConfigReader() throws {
         let reader = ConfigReader(
             provider: InMemoryProvider(
                 name: "test",
@@ -43,10 +43,10 @@ struct UTxORPCConfigTests {
                 ]
             )
         )
-        #expect(MultitoolConfig(config: reader).utxorpc == UTxORPCConfig(url: "unix:///tmp/rpc.sock"))
+        #expect(try MultitoolConfig(config: reader).utxorpc == UTxORPCConfig(url: "unix:///tmp/rpc.sock"))
 
         let empty = ConfigReader(provider: InMemoryProvider(name: "test", values: ["utxorpc.url": ""]))
-        #expect(MultitoolConfig(config: empty).utxorpc == nil)
+        #expect(try MultitoolConfig(config: empty).utxorpc == nil)
     }
 
     @Test("default configs carry no [utxorpc] block, so nothing changes until one is added")

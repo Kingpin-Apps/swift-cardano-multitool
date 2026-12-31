@@ -28,7 +28,7 @@ struct MithrilSnapshot: Decodable, Equatable {
             }
         }
         throw SwiftCardanoMultitoolError.operationError(
-            "Cannot read the latest snapshot from the answer of mithril-client: \(output)"
+            "Cannot read the latest snapshot from the answer of mithril-client: \(output.displaySafe())"
         )
     }
 

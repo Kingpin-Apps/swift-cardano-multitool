@@ -69,7 +69,7 @@ struct DRepArgumentParsingTests {
     }
 
     @Test("a key file, an ID file and a bare name all resolve to the same DRep")
-    func resolvesFromFiles() throws {
+    func resolvesFromFiles() async throws {
         // `generate drep` writes <name>.drep.vkey, .drep.skey and .drep.id side by
         // side, so all three are present at once — the case that previously
         // resolved to nothing because more than one candidate matched.
@@ -80,7 +80,7 @@ struct DRepArgumentParsingTests {
 
         try Data(Self.cip105.utf8).write(to: dir.appendingPathComponent("mydrep.drep.id"))
 
-        WorkingDirectory.withCurrent(dir.path) {
+        await WorkingDirectory.withCurrent(dir.path) {
             // Bare name, resolved against the current directory.
             #expect(keyHash(DRep(argument: "mydrep")) == Self.keyHashHex)
             // Explicit file name.

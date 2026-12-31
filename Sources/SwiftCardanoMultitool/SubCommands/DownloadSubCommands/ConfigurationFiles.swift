@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import ArgumentParser
 import Noora
 import SystemPackage
@@ -12,7 +9,13 @@ import SwiftCardanoUtils
 extension DownloadMainCommand {
     struct ConfigurationFiles: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Download node configuration files from https://book.world.dev.cardano.org"
+            abstract: "Download node configuration files from https://book.world.dev.cardano.org",
+            discussion: """
+            Files are written to ./config only when every download succeeded and the
+            genesis files have the hashes that the node configuration names. Otherwise
+            the folder stays as it was and the command fails. A file that the network
+            does not publish and that no other file refers to is skipped.
+            """
         )
         
         @Option(name: .shortAndLong, help: "The network to download configs for.")
@@ -120,37 +123,96 @@ extension DownloadMainCommand {
                 terminator: "\n\n"
             )
             
-            for file in configFiles {
-                let fileUrl = URL(string: baseUrl + file)!
-                let destination = downloadDir.appending(file)
-                do {
-                    let (data, response) = try await URLSession.shared.data(from: fileUrl)
-                    guard let httpResponse = response as? HTTPURLResponse,
-                            (200...299).contains(httpResponse.statusCode)
-                    else {
-                        noora.warning(
-                            .alert(
-                                "Failed to download \(file): Invalid response code: \((response as? HTTPURLResponse)?.statusCode ?? 0)",
-                                takeaway: "Ensure the file is still publicly available at the source URL: \(fileUrl.absoluteString)"
-                            ),
-                        )
-                        continue
-                    }
-                    
-                    try data.write(to: URL(fileURLWithPath: destination.string))
-                    
-                    noora.success(
-                        .alert("Downloaded \(.primary(file)) to \(pathComponent(destination.string))")
-                    )
-                } catch {
-                    noora.error(
-                        .alert(
-                            "Failed to download \(file). \(error.localizedDescription)",
-                            takeaways: [
-                                "Check your internet connection.",
-                                "Ensure the file still exists at the source URL: \(fileUrl.absoluteString)"
-                            ]
-                        )
+            let files: [ConfigurationDownload.File]
+            do {
+                files = try await ConfigurationDownload.fetch(configFiles, from: URL(string: baseUrl)!)
+            } catch {
+                noora.error(.alert(
+                    "The configuration files were not downloaded, and nothing was changed.",
+                    takeaways: [
+                        "\(displaySafe(error))",
+                        "Check your internet connection, and that the files still exist at \(baseUrl)."
+                    ]
+                ))
+                throw ExitCode.failure
+            }
+
+            for file in files {
+                let destination = downloadDir.appending(file.name)
+                try file.data.write(to: URL(fileURLWithPath: destination.string), options: .atomic)
+                noora.success(.alert("Downloaded \(.primary(file.name)) to \(pathComponent(destination.string))"))
+            }
+            for name in configFiles where !files.contains(where: { $0.name == name }) {
+                noora.info(.alert("This network does not publish \(.primary(name)). It was skipped."))
+            }
+        }
+    }
+}
+
+/// Downloads a set of node configuration files that belong together.
+enum ConfigurationDownload {
+    struct File: Equatable {
+        let name: String
+        let data: Data
+    }
+
+    /// Files that some networks do not have. Missing is fine unless another file refers to them.
+    private static let optional: Set<String> = ["tracer-config.json", "peer-snapshot.json", "checkpoints.json"]
+
+    /// Keys of the node configuration that hold the blake2b-256 hash of a genesis file.
+    /// The Byron hash is computed from the content in another way, so it is not checked here.
+    private static let genesisHashes = [
+        "ShelleyGenesisHash": "shelley-genesis.json",
+        "AlonzoGenesisHash": "alonzo-genesis.json",
+        "ConwayGenesisHash": "conway-genesis.json",
+    ]
+
+    /// Download all of `names`, or throw. Leaves out an optional file that is not there.
+    static func fetch(_ names: [String], from base: URL, allowPrivateHosts: Bool = false) async throws -> [File] {
+        var files: [File] = []
+        var missing: [String] = []
+        for name in names {
+            let url = base.appendingPathComponent(name)
+            do {
+                let data = try await RemoteFetch.data(
+                    from: url,
+                    maxBytes: 50_000_000,
+                    timeout: 120,
+                    allowPrivateHosts: allowPrivateHosts
+                )
+                guard (try? JSONSerialization.jsonObject(with: data)) != nil else {
+                    throw RemoteFetchError.failed("The answer is not JSON.")
+                }
+                files.append(File(name: name, data: data))
+            } catch RemoteFetchError.status(404) where optional.contains(name) {
+                missing.append(name)
+            } catch {
+                throw SwiftCardanoMultitoolError.downloadFailed(url, displaySafe(error))
+            }
+        }
+        for name in missing {
+            // As a whole path or at the end of one, such as "./checkpoints.json".
+            let quoted = Data("\(name)\"".utf8)
+            if let user = files.first(where: { $0.data.range(of: quoted) != nil }) {
+                throw SwiftCardanoMultitoolError.operationError("\(user.name) refers to \(name), which could not be found.")
+            }
+        }
+        try checkGenesisHashes(files)
+        return files
+    }
+
+    private static func checkGenesisHashes(_ files: [File]) throws {
+        for file in files where file.name.hasPrefix("config") {
+            guard let config = try? JSONSerialization.jsonObject(with: file.data) as? [String: Any] else {
+                throw SwiftCardanoMultitoolError.operationError("\(file.name) is not a JSON object.")
+            }
+            for (key, name) in genesisHashes {
+                guard let expected = nodeConfigEntry(key, in: config),
+                      let genesis = files.first(where: { $0.name == name }) else { continue }
+                let computed = try HashUtils.anchorDataHash(genesis.data)
+                guard computed == expected.lowercased() else {
+                    throw SwiftCardanoMultitoolError.operationError(
+                        "\(name) has the hash \(computed), but \(file.name) names \(expected.displaySafe())."
                     )
                 }
             }
