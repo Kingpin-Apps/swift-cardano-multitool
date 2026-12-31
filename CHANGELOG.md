@@ -1,3 +1,49 @@
+## 0.24.0 (2026-12-31)
+
+### Note
+
+This release makes scm stricter about money, keys and downloads. Check your scripts before you update:
+
+- Submitting without a prompt needs `--yes`, also when `CARDANO_MULTITOOL_SKIP_PROMPT` is set. Unusual values from a provider need `--accept-provider-values`.
+- Anchor documents are downloaded and checked against their hash; `--skip-anchor-verify` turns this off. `file://` anchors no longer work, and documents are limited to 2 MB.
+- Downloads from private addresses need `--allow-private-hosts`, and unverified tool releases need `--allow-unverified`.
+- A misspelt network or mode is an error instead of mainnet. Amounts such as `1,5` are refused.
+- An existing operational certificate is not overwritten, and a missing or wrong counter stops the command.
+- `asset mint` and `asset burn` refuse `--use-cardano-cli`. `--passphrase` needs `--encryption basic`.
+
+Also new:
+
+- scm reads the node configuration files that come with cardano-node 11.2, and starts Ogmios with them.
+- `scm run` stops the node, Ogmios and Kupo when you stop scm, and waits until they have shut down. Another Ctrl-C does not cut the shutdown short.
+- `scm download database-snapshot` checks the disk space and your node version before it replaces a database.
+- `scm install` updates tools that are already installed.
+
+Known limit: scm does not support the Dijkstra era yet, which the preview network entered on 2026-12-28. Some commands may fail there.
+
+### Feat
+
+- **install**: update installed tools and verify downloads
+
+### Fix
+
+- **install**: do not take a date in a folder name for a release
+- **run**: stop services on Linux and wait for them after a second Ctrl-C
+- merge the security audit fixes and require the audited packages
+- require the audited packages, show remote text safely and keep redirects from crashing on linux
+- **work-offline**: show file labels without control characters
+- check amounts, recipients and inputs before moving funds
+- protect key files, certificate counters and configs
+- verify anchors, downloads and proposals before they are used
+- **download**: pass the mithril config and replace databases safely
+- **run**: start ogmios with the enveloped node config
+- **run**: stop the node, ogmios and kupo when scm is stopped
+- **config**: find genesis files in the enveloped node config
+- **run**: keep API keys out of the missing-config error
+
+### Refactor
+
+- **run**: stop services with swift-cardano-utils 0.6.2
+
 ## 0.23.4 (2026-12-23)
 
 ### Note
