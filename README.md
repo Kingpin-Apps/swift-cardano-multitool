@@ -546,7 +546,7 @@ POLICY_ID=$(scm hash script --script-file myPolicy.policy.script)
 
 ### `install`
 
-Download and install Cardano ecosystem tools from their official sources. Supports binary downloads from GitHub Releases and Docker/Apple Container images.
+Download and install Cardano ecosystem tools from their official sources. Supports binary downloads from GitHub Releases and Docker/Apple Container images. If a tool is installed, the same command updates it to the latest release; `--update` skips the confirmation.
 
 ```bash
 scm install cardano-node       # Core node software
@@ -560,6 +560,7 @@ scm install kupo               # Lightweight chain indexer
 scm install ogmios             # WebSocket bridge for cardano-node
 scm install mithril            # Fast bootstrap via certified snapshots
 scm install completions        # Tab completion for scm in your shell
+scm install mithril --update   # Update without asking
 ```
 
 ---

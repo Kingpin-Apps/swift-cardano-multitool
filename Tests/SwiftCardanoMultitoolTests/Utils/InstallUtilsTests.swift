@@ -220,7 +220,7 @@ struct InstallUtilsInstallBinaryTests {
         let source = sourceDir.appendingPathComponent("mybinary")
         try Data("hello".utf8).write(to: source)
 
-        try installBinary(named: "mybinary", from: sourceDir, to: installDir)
+        try installBinary(sourceDir.appendingPathComponent("mybinary"), named: "mybinary", to: installDir)
 
         let dst = installDir.appendingPathComponent("mybinary")
         #expect(FileManager.default.fileExists(atPath: dst.path))
@@ -240,7 +240,7 @@ struct InstallUtilsInstallBinaryTests {
         let dst = installDir.appendingPathComponent("bin1")
         try Data("old".utf8).write(to: dst)
 
-        try installBinary(named: "bin1", from: sourceDir, to: installDir)
+        try installBinary(sourceDir.appendingPathComponent("bin1"), named: "bin1", to: installDir)
         let content = try String(contentsOf: dst, encoding: .utf8)
         #expect(content == "new-content")
     }
@@ -256,7 +256,7 @@ struct InstallUtilsInstallBinaryTests {
         defer { try? FileManager.default.removeItem(at: parent) }
 
         try Data().write(to: sourceDir.appendingPathComponent("mybin"))
-        try installBinary(named: "mybin", from: sourceDir, to: installDir)
+        try installBinary(sourceDir.appendingPathComponent("mybin"), named: "mybin", to: installDir)
 
         #expect(FileManager.default.fileExists(atPath: installDir.appendingPathComponent("mybin").path))
     }
@@ -269,15 +269,15 @@ struct InstallUtilsInstallBinaryTests {
         defer { try? FileManager.default.removeItem(at: installDir) }
 
         #expect(throws: (any Error).self) {
-            try installBinary(named: "doesnotexist", from: sourceDir, to: installDir)
+            try installBinary(sourceDir.appendingPathComponent("doesnotexist"), named: "doesnotexist", to: installDir)
         }
     }
 }
 
-// MARK: - processDownloadedAsset (direct-binary branch)
+// MARK: - unpackBinary (direct-binary branch)
 
-@Suite("InstallUtils.processDownloadedAsset")
-struct InstallUtilsProcessDownloadedAssetTests {
+@Suite("InstallUtils.unpackBinary")
+struct InstallUtilsUnpackBinaryTests {
 
     private func makeTempDir(_ prefix: String) throws -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -286,7 +286,7 @@ struct InstallUtilsProcessDownloadedAssetTests {
         return dir
     }
 
-    @Test("a non-archive file is copied straight to installDir with 755 perms")
+    @Test("a non-archive file is taken as the binary, with 755 perms")
     func copiesBareBinary() throws {
         let workDir = try makeTempDir("pda-work")
         defer { try? FileManager.default.removeItem(at: workDir) }
@@ -296,11 +296,8 @@ struct InstallUtilsProcessDownloadedAssetTests {
         let downloaded = workDir.appendingPathComponent("kupo-linux-x86_64")
         try Data("binary-content".utf8).write(to: downloaded)
 
-        try processDownloadedAsset(
-            archivePath: downloaded, binaryName: "kupo", installDir: installDir
-        )
-
-        let installed = installDir.appendingPathComponent("kupo")
+        let installed = try unpackBinary(named: "kupo", from: downloaded, to: installDir)
+        #expect(installed.lastPathComponent == "kupo")
         #expect(FileManager.default.fileExists(atPath: installed.path))
         let attrs = try FileManager.default.attributesOfItem(atPath: installed.path)
         #expect((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o755)

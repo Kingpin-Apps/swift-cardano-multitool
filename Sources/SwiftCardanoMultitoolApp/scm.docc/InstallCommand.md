@@ -1,6 +1,6 @@
 # Install
 
-Install Cardano ecosystem tools.
+Install and update Cardano ecosystem tools.
 
 ## Overview
 
@@ -11,10 +11,43 @@ scm install <subcommand> [options]
 scm install --help
 ```
 
-The interactive wizard for each tool asks for:
+If the tool is not installed, the interactive wizard asks for:
 - Install method (binary, Docker, or Apple Container where supported)
-- Version (latest or a specific tag)
-- Installation directory (default: `~/.local/bin`)
+- Installation directory (default: `~/.local/bin`) or container image
+
+If the tool is installed, the same command updates it. `scm` always installs the latest release.
+
+| Option | Description |
+|--------|-------------|
+| `-u`, `--update` | Update the installed tool without asking for confirmation. Fails if the tool is not installed. |
+| `-d`, `--install-dir` | The directory to install into, or to update the tool in. |
+| `-m`, `--method` | `binary`, `docker` or `apple-container`. |
+| `-i`, `--image` | The container image to pull. |
+
+## Update a tool
+
+```bash
+scm install mithril            # asks before it replaces an older version
+scm install mithril --update   # does not ask
+```
+
+`scm` updates the binary where it is. It looks for it in this order:
+
+1. The directory given with `--install-dir`, and nowhere else
+2. The path in your `scm` config file, for `cardano-node`, `cardano-cli`, `cardano-hw-cli`, `cardano-signer`, `kupo`, `ogmios` and `mithril-client`
+3. Your `PATH`
+4. `~/.local/bin`
+
+It compares the version that the binary prints with the latest release, and does nothing if the binary is as new. Before it replaces anything, it checks that the new binary runs on your machine. If a step fails, the old binary stays. Without a terminal, for example in a script, it updates without asking.
+
+Some binaries are not changed:
+
+- **Homebrew and Nix**: update the tool with the package manager that installed it. For Homebrew, `scm` prints the command.
+- **Release directories**, such as `cardano-node-11.1.2-macos-arm64/bin`: these hold several tools of one release. Install the new version somewhere else with `--install-dir`, and set its path in your `scm` config file. To replace the binary in the release directory anyway, name that directory with `--install-dir`.
+
+An update does not restart a tool that is running. Restart it to use the new version. A new `cardano-node` can change the format of its database, so read its release notes first.
+
+To update a container image, pull it again with `--method docker` or `--method apple-container`.
 
 ## Subcommands
 
@@ -115,8 +148,8 @@ scm install ogmios
 
 The Mithril client — downloads and verifies certified snapshots of the Cardano chain state, enabling fast node bootstrapping without syncing from genesis.
 
-- **GitHub source:** `input-output-hk/mithril`
-- **Docker image:** `ghcr.io/input-output-hk/mithril-client`
+- **GitHub source:** `IntersectMBO/mithril`
+- **Docker image:** `ghcr.io/intersectmbo/mithril-client`
 
 ```bash
 scm install mithril
@@ -130,7 +163,7 @@ scm install mithril
 | Docker | Pull and run via Docker Engine | ✓ | ✓ |
 | Apple Container | macOS-native container runtime | ✓ | — |
 
-The binary method installs the tool directly to the target directory. Docker and Apple Container methods pull images for containerized deployment.
+The binary method installs the tool, with the libraries it comes with, directly to the target directory. Docker and Apple Container methods pull images for containerized deployment.
 
 ## Default install directory
 
@@ -144,6 +177,6 @@ To override the install directory interactively, the wizard prompts for a custom
 
 ## Notes
 
-- Binary downloads come from each tool's official GitHub Releases page. `scm` verifies the download before installation.
+- Binary downloads come from each tool's official GitHub Releases page. `scm` checks each download against the SHA-256 checksum that GitHub publishes for it.
 - Platform detection is automatic — `scm` selects the appropriate binary for your CPU architecture (arm64 or x86_64) and OS.
 - After installing tools, use `scm run` to start them with the correct configuration from your `scm` config file.

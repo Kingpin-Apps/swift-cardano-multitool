@@ -683,10 +683,7 @@ func promptFilePath(
 /// Ask whether to submit a transaction to the network.
 ///
 /// Returns `true` without asking when `skip` is set (`--yes`) or the session is
-/// not interactive. When standard output is not a terminal, for example under
-/// `op run`, which pipes output through its secret masker, a Noora prompt is held
-/// back and the command looks hung. The question is then written straight to the
-/// terminal and answered with a typed line.
+/// not interactive.
 /// - Parameters:
 ///   - skip: `true` when the caller passed `--yes`.
 ///   - question: The question to show.
@@ -694,10 +691,18 @@ func promptFilePath(
 /// - Returns: `true` to submit.
 func confirmSubmission(skip: Bool, question: String, description: String) -> Bool {
     if skip || !isInteractiveSession() { return true }
+    return askForConfirmation(title: "Confirm Submission", question: question, description: description)
+}
 
+/// Asks a yes or no question whose default answer is no, in an interactive session.
+///
+/// When standard output is not a terminal, for example under a wrapper that pipes
+/// the output, a Noora prompt is held back and the command looks hung. The question
+/// is then written straight to the terminal and answered with a typed line.
+func askForConfirmation(title: String, question: String, description: String, skipFlag: String = "--yes") -> Bool {
     if isatty(FileHandle.standardOutput.fileDescriptor) != 0 {
         return noora.yesOrNoChoicePrompt(
-            title: "Confirm Submission",
+            title: TerminalText(stringLiteral: title),
             question: TerminalText(stringLiteral: question),
             defaultAnswer: false,
             description: TerminalText(stringLiteral: description)
@@ -706,7 +711,7 @@ func confirmSubmission(skip: Bool, question: String, description: String) -> Boo
 
     fflush(nil)
     let terminal = FileHandle(forWritingAtPath: "/dev/tty") ?? FileHandle.standardError
-    terminal.write(Data("\(question) [y/N] (pass --yes to skip this question) ".utf8))
+    terminal.write(Data("\(question) [y/N] (pass \(skipFlag) to skip this question) ".utf8))
     return isYesAnswer(readLine())
 }
 

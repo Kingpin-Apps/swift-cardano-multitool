@@ -6,6 +6,11 @@ import Dispatch
 import SystemPackage
 import ArgumentParser
 import Noora
+#if canImport(CryptoKit)
+import CryptoKit
+#elseif canImport(Crypto)
+import Crypto
+#endif
 
 // MARK: - Install Method
 
@@ -60,9 +65,11 @@ struct GitHubRelease: Decodable, Sendable {
 struct GitHubAsset: Decodable, Sendable {
     let name: String
     let browserDownloadUrl: String
+    /// The checksum of the file, as `sha256:<hex>`.
+    var digest: String?
 
     enum CodingKeys: String, CodingKey {
-        case name
+        case name, digest
         case browserDownloadUrl = "browser_download_url"
     }
 }
@@ -72,7 +79,7 @@ struct GitHubAsset: Decodable, Sendable {
 enum CurrentPlatform {
     #if os(macOS)
     static let os = "macos"
-    static let osAlternates = ["macos", "darwin", "apple"]
+    static let osAlternates = ["macos", "darwin", "apple", "mac-"]
     #elseif os(Linux)
     static let os = "linux"
     static let osAlternates = ["linux"]
@@ -83,10 +90,10 @@ enum CurrentPlatform {
 
     #if arch(arm64)
     static let arch = "arm64"
-    static let archAlternates = ["arm64", "aarch64"]
+    static let archAlternates = ["arm64", "aarch64", "silicon"]
     #elseif arch(x86_64)
     static let arch = "x86_64"
-    static let archAlternates = ["x86_64", "amd64"]
+    static let archAlternates = ["x86_64", "amd64", "x64", "linux64"]
     #else
     static let arch = "unknown"
     static let archAlternates: [String] = []
@@ -116,19 +123,31 @@ func findMatchingAsset(
     in release: GitHubRelease,
     osKeywords: [String] = CurrentPlatform.osAlternates,
     archKeywords: [String] = CurrentPlatform.archAlternates,
-    excludeKeywords: [String] = ["sha256", "checksum", ".sig", ".asc", "source", "-src", "-debug", "windows", "-win"]
+    excludeKeywords: [String] = ["sha256", "checksum", ".sig", ".asc", "source", "-src", "-debug", "windows", "-win",
+                                ".exe", ".deb", ".rpm", ".pkg", ".js", "sbom", "docker"]
 ) -> GitHubAsset? {
     let lowerOs = osKeywords.map { $0.lowercased() }
     let lowerArch = archKeywords.map { $0.lowercased() }
     let lowerExclude = excludeKeywords.map { $0.lowercased() }
 
-    return release.assets.first { asset in
-        let name = asset.name.lowercased()
-        let matchesOs = lowerOs.isEmpty || lowerOs.contains(where: { name.contains($0) })
-        let matchesArch = lowerArch.isEmpty || lowerArch.contains(where: { name.contains($0) })
-        let noExcluded = lowerExclude.allSatisfy { !name.contains($0) }
-        return matchesOs && matchesArch && noExcluded
+    func firstMatch(arch keywords: [String]) -> GitHubAsset? {
+        release.assets.first { asset in
+            let name = asset.name.lowercased()
+            let matchesOs = lowerOs.isEmpty || lowerOs.contains(where: { name.contains($0) })
+            let matchesArch = keywords.isEmpty || keywords.contains(where: { name.contains($0) })
+            let noExcluded = lowerExclude.allSatisfy { !name.contains($0) }
+            return matchesOs && matchesArch && noExcluded
+        }
     }
+
+    if let match = firstMatch(arch: lowerArch) { return match }
+    #if os(macOS) && arch(arm64)
+    // Some tools have only an Intel build for the Mac, which Rosetta runs.
+    if archKeywords == CurrentPlatform.archAlternates {
+        return firstMatch(arch: ["x86_64", "amd64", "x64"])
+    }
+    #endif
+    return nil
 }
 
 /// Default install directory: ~/.local/bin
@@ -136,16 +155,43 @@ func defaultInstallDirectory() -> URL {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
 }
 
-/// Download a remote file to a temp location, returning the local URL.
-func downloadFile(from url: URL) async throws -> URL {
-    let (downloadedURL, _) = try await URLSession.shared.download(from: url)
-    let destination = FileManager.default.temporaryDirectory
-        .appendingPathComponent(url.lastPathComponent)
-    if FileManager.default.fileExists(atPath: destination.path) {
-        try FileManager.default.removeItem(at: destination)
+/// Download a release asset into a directory, and verify it against the checksum GitHub has for it.
+func downloadAsset(_ asset: GitHubAsset, to directory: URL) async throws -> URL {
+    guard let url = URL(string: asset.browserDownloadUrl) else {
+        throw SwiftCardanoMultitoolError.operationError("Invalid download URL: \(asset.browserDownloadUrl)")
     }
-    try FileManager.default.moveItem(at: downloadedURL, to: destination)
+    let (downloaded, response) = try await URLSession.shared.download(from: url)
+    defer { try? FileManager.default.removeItem(at: downloaded) }
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    guard status == 200 else {
+        throw SwiftCardanoMultitoolError.downloadFailed(url, "The server returned HTTP \(status).")
+    }
+    if let digest = asset.digest {
+        try verifyDigest(digest, of: downloaded, name: asset.name)
+    }
+    let destination = directory.appendingPathComponent(url.lastPathComponent)
+    try FileManager.default.moveItem(at: downloaded, to: destination)
     return destination
+}
+
+/// Throws if a file does not have the given `sha256:<hex>` checksum.
+func verifyDigest(_ digest: String, of file: URL, name: String) throws {
+    let prefix = "sha256:"
+    guard digest.hasPrefix(prefix) else {
+        throw SwiftCardanoMultitoolError.operationError("Unsupported checksum for \(name): \(digest)")
+    }
+    let handle = try FileHandle(forReadingFrom: file)
+    defer { try? handle.close() }
+    var hasher = SHA256()
+    while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+        hasher.update(data: chunk)
+    }
+    let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    guard actual == digest.dropFirst(prefix.count).lowercased() else {
+        throw SwiftCardanoMultitoolError.operationError(
+            "The checksum of \(name) does not match the one on GitHub, so it was not installed"
+        )
+    }
 }
 
 /// Extract a .tar.gz, .tgz, .tar.bz2, or .zip archive into a destination directory.
@@ -177,58 +223,103 @@ func extractArchive(at archivePath: URL, to destinationDir: URL) throws {
 }
 
 /// Recursively search a directory for a regular file with the given name.
+/// An executable file goes first, because a shell completion can have the same name.
 func findBinary(named binaryName: String, in directory: URL) -> URL? {
     guard let enumerator = FileManager.default.enumerator(
         at: directory,
         includingPropertiesForKeys: [.isRegularFileKey]
     ) else { return nil }
 
+    var fallback: URL?
     for case let url as URL in enumerator {
         guard url.lastPathComponent == binaryName else { continue }
         let isRegular = (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile ?? false
-        if isRegular { return url }
+        guard isRegular else { continue }
+        if FileManager.default.isExecutableFile(atPath: url.path) { return url }
+        fallback = fallback ?? url
     }
-    return nil
+    return fallback
 }
 
-/// Copy a binary to the install directory and make it executable.
-func installBinary(named binaryName: String, from sourceDir: URL, to installDir: URL) throws {
+/// Find a binary that has the platform in its name, such as `cardano-cli-aarch64-darwin`.
+func findPlatformBinary(named binaryName: String, in directory: URL) -> URL? {
+    let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)
+    let names = (files?.compactMap { ($0 as? URL)?.lastPathComponent } ?? []).filter { name in
+        name.hasPrefix(binaryName + "-")
+            && CurrentPlatform.osAlternates.contains { name.lowercased().contains($0) }
+            && CurrentPlatform.archAlternates.contains { name.lowercased().contains($0) }
+    }
+    return names.first.flatMap { findBinary(named: $0, in: directory) }
+}
+
+/// The libraries next to a binary that it names, or that one of those libraries names.
+func librariesNeeded(by binary: URL) throws -> [URL] {
+    var others = try FileManager.default.contentsOfDirectory(
+        at: binary.deletingLastPathComponent(), includingPropertiesForKeys: nil
+    ).filter {
+        ["dylib", "so", "node"].contains($0.pathExtension) || $0.lastPathComponent.contains(".so.")
+    }
+    var needed: [URL] = []
+    var toRead = [binary]
+    while let file = toRead.popLast(), !others.isEmpty {
+        let content = try Data(contentsOf: file, options: .mappedIfSafe)
+        let found = others.filter { content.range(of: Data($0.lastPathComponent.utf8)) != nil }
+        others.removeAll(where: found.contains)
+        needed += found
+        toRead += found
+    }
+    return needed
+}
+
+/// Unpack a downloaded archive, or take the file as the binary itself, and return the binary.
+func unpackBinary(named binaryName: String, from file: URL, to directory: URL) throws -> URL {
+    let fm = FileManager.default
+    try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+
+    let name = file.lastPathComponent.lowercased()
+    if [".tar.gz", ".tgz", ".tar.bz2", ".zip"].contains(where: name.hasSuffix) {
+        try extractArchive(at: file, to: directory)
+    } else {
+        try fm.copyItem(at: file, to: directory.appendingPathComponent(binaryName))
+    }
+
+    guard let binary = findBinary(named: binaryName, in: directory)
+        ?? findPlatformBinary(named: binaryName, in: directory)
+    else {
+        throw SwiftCardanoMultitoolError.fileNotFound(FilePath(directory.appendingPathComponent(binaryName).path))
+    }
+    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+    return binary
+}
+
+/// Install a binary, with the libraries it needs that are next to it, and return where it is.
+///
+/// Each file is copied next to its destination first and then renamed over it, so an update that
+/// fails leaves the old binary, and one that is running keeps its file.
+@discardableResult
+func installBinary(_ binary: URL, named binaryName: String, to installDir: URL) throws -> URL {
     let fm = FileManager.default
     try fm.createDirectory(at: installDir, withIntermediateDirectories: true)
 
-    guard let source = findBinary(named: binaryName, in: sourceDir) else {
-        throw SwiftCardanoMultitoolError.fileNotFound(FilePath(sourceDir.appendingPathComponent(binaryName).path))
+    let libraries = try librariesNeeded(by: binary)
+
+    // Copy everything before the first rename. Most failures, such as a full disk, happen here.
+    var staged: [(from: URL, to: URL)] = []
+    defer { for file in staged { try? fm.removeItem(at: file.from) } }
+    for (source, name) in libraries.map({ ($0, $0.lastPathComponent) }) + [(binary, binaryName)] {
+        let temporary = installDir.appendingPathComponent(".\(name).\(UUID().uuidString)")
+        staged.append((temporary, installDir.appendingPathComponent(name)))
+        try fm.copyItem(at: source.resolvingSymlinksInPath(), to: temporary)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: temporary.path)
     }
-
-    let destination = installDir.appendingPathComponent(binaryName)
-    if fm.fileExists(atPath: destination.path) {
-        try fm.removeItem(at: destination)
-    }
-    try fm.copyItem(at: source, to: destination)
-    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
-}
-
-/// Process a downloaded asset: extract if it's an archive, otherwise treat it as a direct binary.
-func processDownloadedAsset(archivePath: URL, binaryName: String, installDir: URL) throws {
-    let fm = FileManager.default
-    let name = archivePath.lastPathComponent.lowercased()
-
-    if name.hasSuffix(".tar.gz") || name.hasSuffix(".tgz")
-        || name.hasSuffix(".tar.bz2") || name.hasSuffix(".zip") {
-        let extractDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? fm.removeItem(at: extractDir) }
-        try extractArchive(at: archivePath, to: extractDir)
-        try installBinary(named: binaryName, from: extractDir, to: installDir)
-    } else {
-        // Treat as a bare binary file
-        try fm.createDirectory(at: installDir, withIntermediateDirectories: true)
-        let destination = installDir.appendingPathComponent(binaryName)
-        if fm.fileExists(atPath: destination.path) {
-            try fm.removeItem(at: destination)
+    for file in staged {
+        guard rename(file.from.path, file.to.path) == 0 else {
+            throw SwiftCardanoMultitoolError.operationError(
+                "Could not write \(file.to.path): \(String(cString: strerror(errno)))"
+            )
         }
-        try fm.copyItem(at: archivePath, to: destination)
-        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
     }
+    return installDir.appendingPathComponent(binaryName)
 }
 
 /// Pull a Docker or Apple Container image using the specified CLI command.
