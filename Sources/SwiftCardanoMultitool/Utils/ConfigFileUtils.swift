@@ -159,7 +159,7 @@ func resolveGenesisPath(era: GenesisEra, config: MultitoolConfig) throws -> File
     let data = try Data(contentsOf: URL(fileURLWithPath: nodeConfigPath.string))
     guard
         let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-        let relative = object[era.nodeConfigKey] as? String
+        let relative = genesisFileEntry(era: era, inNodeConfig: object)
     else {
         noora.error(
             .alert(
@@ -175,6 +175,21 @@ func resolveGenesisPath(era: GenesisEra, config: MultitoolConfig) throws -> File
     // Genesis files are usually referenced relative to the node config's folder.
     let baseDir = nodeConfigPath.removingLastComponent()
     return baseDir.pushing(FilePath(relative))
+}
+
+/// The era's `*GenesisFile` entry in a decoded node config.
+///
+/// Reads the flat layout, and the enveloped one (`Version` 2 and later, shipped
+/// since cardano-node 11.2) that keeps the entry under `Configuration.Protocol`.
+func genesisFileEntry(era: GenesisEra, inNodeConfig object: [String: Any]) -> String? {
+    guard let configuration = object["Configuration"] as? [String: Any] else {
+        return object[era.nodeConfigKey] as? String
+    }
+    // Early enveloped files spelled the section `ProtocolConfig`.
+    let sections = ["Protocol", "ProtocolConfig"].compactMap { configuration[$0] as? [String: Any] }
+    return (sections + [configuration, object]).lazy
+        .compactMap { $0[era.nodeConfigKey] as? String }
+        .first
 }
 
 /// Load the active multitool config, apply `mutate` to its `[cardano]` section,

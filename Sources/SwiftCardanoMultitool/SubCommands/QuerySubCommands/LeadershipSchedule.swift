@@ -167,7 +167,7 @@ extension QueryMainCommand {
             let cardanoConfig = try getCardanoConfig(config: config)
             
             // Resolve the shelley genesis file path
-            guard let cardanoConfigPath = cardanoConfig.config else {
+            guard cardanoConfig.config != nil else {
                 noora.error(.alert(
                     "Cardano configuration file path not found in multitool config.",
                     takeaways: [
@@ -178,10 +178,7 @@ extension QueryMainCommand {
                 throw ExitCode.validationFailure
             }
             
-            let nodeConfig = try NodeConfig.load(from: cardanoConfigPath.string)
-            let configDir = URL(fileURLWithPath: cardanoConfigPath.string)
-                .deletingLastPathComponent().path
-            let shelleyGenesisFilePath = "\(configDir)/\(nodeConfig.shelleyGenesisFile)"
+            let shelleyGenesisFilePath = try resolveGenesisPath(era: .shelley, config: config).string
             
             // Resolve VRF skey and pool ID based on input method
             let resolvedVrfSkey: FilePath
