@@ -27,7 +27,7 @@ let package = Package(
         .package(url: "https://github.com/tuist/Command.git", .upToNextMinor(from: "0.14.2")),
         .package(url: "https://github.com/tuist/Path", .upToNextMajor(from: "0.3.8")),
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.2.2"),
-        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-core.git", from: "0.12.1"),
+        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-core.git", from: "0.13.0"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cbor-codable.git", .upToNextMinor(from: "0.6.0")),
         .package(
             url: "https://github.com/Kingpin-Apps/swift-cardano-chain.git",
@@ -42,7 +42,7 @@ let package = Package(
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-txbuilder.git", from: "2.0.6"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-txvalidator.git", from: "0.7.1"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-signer.git", from: "0.2.3"),
-        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-utils.git", from: "0.6.0"),
+        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-utils.git", from: "0.6.1"),
         .package(url: "https://github.com/Kingpin-Apps/swift-koios.git", from: "0.4.0"),
         .package(url: "https://github.com/Kingpin-Apps/swift-utxorpc.git", from: "0.1.2"),
         // Test-only: a loopback gRPC server standing in for a UTxO RPC server.
