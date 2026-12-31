@@ -1,5 +1,4 @@
 import Foundation
-import Command
 import ArgumentParser
 
 enum CertificateCommands: String, Subcommandable, AlignedChoiceDescribable {

@@ -23,8 +23,6 @@ let package = Package(
         ),
         .package(url: "https://github.com/apple/swift-crypto.git", "4.5.2"..<"6.0.0"),
         .package(url: "https://github.com/apple/swift-system.git", from: "1.8.1"),
-        // The process runner that swift-cardano-utils takes, and the path type in its interface.
-        .package(url: "https://github.com/tuist/Command.git", .upToNextMinor(from: "0.14.2")),
         .package(url: "https://github.com/tuist/Path", .upToNextMajor(from: "0.3.8")),
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.2.2"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-core.git", from: "0.13.0"),
@@ -42,7 +40,7 @@ let package = Package(
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-txbuilder.git", from: "2.0.6"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-txvalidator.git", from: "0.7.1"),
         .package(url: "https://github.com/Kingpin-Apps/swift-cardano-signer.git", from: "0.2.3"),
-        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-utils.git", from: "0.6.1"),
+        .package(url: "https://github.com/Kingpin-Apps/swift-cardano-utils.git", from: "0.6.2"),
         .package(url: "https://github.com/Kingpin-Apps/swift-koios.git", from: "0.4.0"),
         .package(url: "https://github.com/Kingpin-Apps/swift-utxorpc.git", from: "0.1.2"),
         // Test-only: a loopback gRPC server standing in for a UTxO RPC server.
@@ -71,7 +69,6 @@ let package = Package(
                 .product(name: "ConfigurationTOML", package: "swift-configuration-toml"),
                 .product(name: "TOML", package: "swift-toml"),
                 .product(name: "Yams", package: "Yams"),
-                .product(name: "Command", package: "Command"),
                 .product(name: "Path", package: "Path"),
                 .product(name: "SystemPackage", package: "swift-system"),
                 .product(name: "SwiftCardanoUtils", package: "swift-cardano-utils"),

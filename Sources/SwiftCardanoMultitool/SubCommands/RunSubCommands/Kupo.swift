@@ -8,14 +8,9 @@ extension RunMainCommand {
         mutating func run() async throws {
             let config = try await MultitoolConfig.load()
             
-            try await ServiceRunner.run(container: config.kupo?.container) { runner in
-                let kupo = try await SwiftCardanoUtils.Kupo(
-                    configuration: config.toSwiftCardanoUtilsConfig(),
-                    commandRunner: runner
-                )
-                
-                try await kupo.start()
-            }
+            let kupo = try await SwiftCardanoUtils.Kupo(configuration: config.toSwiftCardanoUtilsConfig())
+            
+            try await kupo.start()
         }
     }
 }
