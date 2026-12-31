@@ -33,11 +33,14 @@ extension RunMainCommand {
                 useDefaultEntrypoint = false
             }
             
-            let node = try await CardanoNode(
-                configuration: config.toSwiftCardanoUtilsConfig()
-            )
-            
-            try await node.start(useDefaultEntrypoint: useDefaultEntrypoint!)
+            try await ServiceRunner.run(container: cardanoConfig.container) { runner in
+                let node = try await CardanoNode(
+                    configuration: config.toSwiftCardanoUtilsConfig(),
+                    commandRunner: runner
+                )
+                
+                try await node.start(useDefaultEntrypoint: useDefaultEntrypoint!)
+            }
         }
     }
 }

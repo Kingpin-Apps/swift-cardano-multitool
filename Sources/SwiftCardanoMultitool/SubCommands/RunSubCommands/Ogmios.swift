@@ -8,11 +8,14 @@ extension RunMainCommand {
         mutating func run() async throws {
             let config = try await MultitoolConfig.load()
             
-            let ogmios = try await SwiftCardanoUtils.Ogmios(
-                configuration: config.toSwiftCardanoUtilsConfig()
-            )
-            
-            try await ogmios.start()
+            try await ServiceRunner.run(container: config.ogmios?.container) { runner in
+                let ogmios = try await SwiftCardanoUtils.Ogmios(
+                    configuration: config.toSwiftCardanoUtilsConfig(),
+                    commandRunner: runner
+                )
+                
+                try await ogmios.start()
+            }
         }
     }
 }
