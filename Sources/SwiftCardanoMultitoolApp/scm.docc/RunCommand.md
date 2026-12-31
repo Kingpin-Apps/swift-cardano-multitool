@@ -71,6 +71,8 @@ scm run ogmios
 
 Parameters are read from the `ogmios` section of your config (`host`, `port`). Requires a running `cardano-node` and the Ogmios binary — use `scm install ogmios` first.
 
+Ogmios cannot read the node config layout that `cardano-node` 11.2 and later ship. When yours has that layout, `scm` gives Ogmios a temporary copy in the older one, and deletes it when Ogmios stops. Your file does not change. In a container, Ogmios gets the path as you configured it.
+
 Default port: `1337`
 
 ### kupo
