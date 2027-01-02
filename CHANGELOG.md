@@ -1,3 +1,9 @@
+## 0.24.1 (2027-01-01)
+
+### Fix
+
+- **deps**: require the latest swift-cardano packages
+
 ## 0.24.0 (2026-12-31)
 
 ### Note
